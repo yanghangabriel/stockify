@@ -1,0 +1,263 @@
+// use prisma-8
+
+namespace public {
+  model Workspace {
+    id             Uuid                  @id @onCreate(uuid())
+    name           String
+    description    String?
+    categories     Category[]
+    products       Product[]
+    warehouses     Warehouse[]
+    inventory      Inventory[]
+    movements      StockMovement[]
+    suppliers      Supplier[]
+    purchaseOrders PurchaseOrder[]
+    purchaseOrderItems PurchaseOrderItem[]
+    purchaseOrderReceipts PurchaseOrderReceipt[]
+    purchaseOrderReceiptItems PurchaseOrderReceiptItem[]
+    memberships    WorkspaceMembership[]
+    invitations    WorkspaceInvitation[]
+    notifications Notification[]
+    notificationPreferences NotificationPreference[]
+    auditLogs      AuditLog[]
+    createdAt      DateTime              @default(now())
+    updatedAt      DateTime              @onCreate(now()) @onUpdate(now())
+  }
+
+  model WorkspaceMembership {
+    id          Uuid      @id @onCreate(uuid())
+    workspaceId Uuid
+    userId      Uuid
+    email       String?
+    fullName    String?
+    role        String    @default("Viewer")
+    workspace   Workspace @relation(fields: [workspaceId], references: [id])
+    createdAt   DateTime  @default(now())
+
+    @@unique([workspaceId, userId])
+    @@index([userId])
+  }
+
+  model WorkspaceInvitation {
+    id              Uuid       @id @onCreate(uuid())
+    workspaceId     Uuid
+    email           String
+    role            String
+    tokenHash       String     @unique
+    invitedByUserId Uuid
+    expiresAt       DateTime
+    acceptedAt      DateTime?
+    workspace       Workspace  @relation(fields: [workspaceId], references: [id])
+    createdAt       DateTime   @default(now())
+
+    @@index([workspaceId, email])
+  }
+
+  model Notification {
+    id          Uuid       @id @onCreate(uuid())
+    workspaceId Uuid
+    userId      Uuid
+    kind        String
+    title       String
+    message     String
+    link        String?
+    readAt      DateTime?
+    workspace   Workspace  @relation(fields: [workspaceId], references: [id])
+    createdAt   DateTime   @default(now())
+
+    @@index([workspaceId, userId, createdAt])
+  }
+
+  model NotificationPreference {
+    id                    Uuid       @id @onCreate(uuid())
+    workspaceId           Uuid
+    userId                Uuid
+    lowStockAlerts        Boolean    @default(true)
+    outOfStockAlerts     Boolean    @default(true)
+    purchaseOrderUpdates Boolean    @default(true)
+    inventoryMovements   Boolean    @default(true)
+    workspace             Workspace  @relation(fields: [workspaceId], references: [id])
+    updatedAt             DateTime   @onCreate(now()) @onUpdate(now())
+
+    @@unique([workspaceId, userId])
+    @@index([workspaceId])
+  }
+
+  model AuditLog {
+    id          Uuid       @id @onCreate(uuid())
+    workspaceId Uuid
+    userId      Uuid
+    userEmail   String?
+    userName    String?
+    action      String
+    module      String
+    recordId    String
+    description String
+    workspace   Workspace  @relation(fields: [workspaceId], references: [id])
+    createdAt   DateTime   @default(now())
+
+    @@index([workspaceId, createdAt])
+    @@index([workspaceId, module])
+    @@index([workspaceId, userId])
+  }
+
+  model Category {
+    id          Uuid       @id @onCreate(uuid())
+    name        String
+    description String?
+    workspaceId Uuid?
+    workspace   Workspace? @relation(fields: [workspaceId], references: [id])
+    products    Product[]
+    createdAt   DateTime   @default(now())
+
+    @@unique([workspaceId, name])
+    @@index([workspaceId])
+  }
+
+  model Product {
+    id                 Uuid                    @id @onCreate(uuid())
+    sku                String
+    name               String
+    description        String?
+    price              Decimal
+    costPrice          Decimal?
+    minStock           Int                     @default(10)
+    categoryId         Uuid?
+    workspaceId        Uuid?
+    workspace          Workspace?              @relation(fields: [workspaceId], references: [id])
+    category           Category?               @relation(fields: [categoryId], references: [id])
+    inventory          Inventory[]
+    movements          StockMovement[]
+    purchaseOrderItems PurchaseOrderItem[]
+    createdAt          DateTime                @default(now())
+    updatedAt          DateTime                @onCreate(now()) @onUpdate(now())
+
+    @@unique([workspaceId, sku])
+    @@index([workspaceId])
+  }
+
+  model Warehouse {
+    id                    Uuid                    @id @onCreate(uuid())
+    name                  String
+    location              String?
+    workspaceId           Uuid?
+    workspace             Workspace?              @relation(fields: [workspaceId], references: [id])
+    inventory             Inventory[]
+    purchaseOrderReceipts PurchaseOrderReceipt[]
+    createdAt             DateTime                @default(now())
+
+    @@unique([workspaceId, name])
+    @@index([workspaceId])
+  }
+
+  model Inventory {
+    id          Uuid       @id @onCreate(uuid())
+    productId   Uuid
+    warehouseId Uuid
+    quantity    Int        @default(0)
+    workspaceId Uuid?
+    workspace   Workspace? @relation(fields: [workspaceId], references: [id])
+    product     Product    @relation(fields: [productId], references: [id])
+    warehouse   Warehouse  @relation(fields: [warehouseId], references: [id])
+    updatedAt   DateTime   @onCreate(now()) @onUpdate(now())
+
+    @@unique([productId, warehouseId])
+    @@index([workspaceId])
+  }
+
+  model StockMovement {
+    id          Uuid       @id @onCreate(uuid())
+    productId   Uuid
+    type        String
+    quantity    Int
+    note        String?
+    workspaceId Uuid?
+    workspace   Workspace? @relation(fields: [workspaceId], references: [id])
+    product     Product    @relation(fields: [productId], references: [id])
+    createdAt   DateTime   @default(now())
+
+    @@index([workspaceId])
+  }
+
+  model Supplier {
+    id            Uuid             @id @onCreate(uuid())
+    companyName   String
+    contactPerson String?
+    email         String?
+    phone         String?
+    address       String?
+    notes         String?
+    workspaceId   Uuid?
+    workspace     Workspace?       @relation(fields: [workspaceId], references: [id])
+    purchaseOrders PurchaseOrder[]
+    createdAt     DateTime         @default(now())
+    updatedAt     DateTime         @onCreate(now()) @onUpdate(now())
+
+    @@index([workspaceId])
+  }
+
+  model PurchaseOrder {
+    id                 Uuid                    @id @onCreate(uuid())
+    orderNumber        String
+    supplierId         Uuid
+    status             String                  @default("Draft")
+    expectedDeliveryAt DateTime?
+    notes              String?
+    workspaceId        Uuid?
+    workspace          Workspace?              @relation(fields: [workspaceId], references: [id])
+    supplier           Supplier                @relation(fields: [supplierId], references: [id])
+    items              PurchaseOrderItem[]
+    receipts           PurchaseOrderReceipt[]
+    createdAt          DateTime                @default(now())
+    updatedAt          DateTime                @onCreate(now()) @onUpdate(now())
+
+    @@unique([workspaceId, orderNumber])
+    @@index([workspaceId])
+  }
+
+  model PurchaseOrderItem {
+    id               Uuid                     @id @onCreate(uuid())
+    purchaseOrderId  Uuid
+    productId        Uuid
+    quantity         Int
+    receivedQuantity Int                      @default(0)
+    unitCost         Decimal
+    workspaceId      Uuid?
+    workspace        Workspace?               @relation(fields: [workspaceId], references: [id])
+    purchaseOrder    PurchaseOrder            @relation(fields: [purchaseOrderId], references: [id])
+    product          Product                  @relation(fields: [productId], references: [id])
+    receiptItems     PurchaseOrderReceiptItem[]
+
+    @@unique([purchaseOrderId, productId])
+    @@index([workspaceId])
+  }
+
+  model PurchaseOrderReceipt {
+    id              Uuid                       @id @onCreate(uuid())
+    purchaseOrderId Uuid
+    warehouseId     Uuid
+    reference       String?
+    notes           String?
+    workspaceId     Uuid?
+    workspace       Workspace?                 @relation(fields: [workspaceId], references: [id])
+    purchaseOrder   PurchaseOrder              @relation(fields: [purchaseOrderId], references: [id])
+    warehouse       Warehouse                  @relation(fields: [warehouseId], references: [id])
+    items           PurchaseOrderReceiptItem[]
+    createdAt       DateTime                   @default(now())
+
+    @@index([workspaceId])
+  }
+
+  model PurchaseOrderReceiptItem {
+    id                    Uuid                    @id @onCreate(uuid())
+    receiptId             Uuid
+    purchaseOrderItemId   Uuid
+    quantity              Int
+    workspaceId           Uuid?
+    workspace             Workspace?              @relation(fields: [workspaceId], references: [id])
+    receipt               PurchaseOrderReceipt   @relation(fields: [receiptId], references: [id])
+    purchaseOrderItem     PurchaseOrderItem      @relation(fields: [purchaseOrderItemId], references: [id])
+
+    @@index([workspaceId])
+  }
+}
