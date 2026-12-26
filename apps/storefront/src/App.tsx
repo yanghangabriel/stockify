@@ -11,7 +11,9 @@ const LOGO_URL = assetUrl("images/novastore-logo.jpg");
 
 const DEMO_PRODUCT_IMAGES: Record<string, string> = {
   "wireless-mouse": assetUrl("demo-products/wireless-mouse.jpg"),
+  "mechanical-keyboard": assetUrl("demo-products/mechanical-keyboard.png"),
   "usb-c-hub": assetUrl("demo-products/usb-c-hub.jpg"),
+  "laptop-stand": assetUrl("demo-products/adjustable-laptop-stand.png"),
   "wireless-headphones": assetUrl("demo-products/wireless-headphones.jpg"),
   monitor: assetUrl("demo-products/monitor.jpg"),
   webcam: assetUrl("demo-products/webcam.jpg"),

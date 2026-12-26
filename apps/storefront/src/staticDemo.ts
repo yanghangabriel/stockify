@@ -54,8 +54,8 @@ const DEMO_PRODUCTS: StaticProductRecord[] = [
     price: "79.00",
     category: DEMO_CATEGORIES[0],
     availability: "LOW_STOCK",
-    primaryImage: null,
-    images: [],
+    primaryImage: { altText: "Mechanical Keyboard", sortOrder: 0, isPrimary: true, url: assetUrl("demo-products/mechanical-keyboard.png") },
+    images: [{ altText: "Mechanical Keyboard", sortOrder: 0, isPrimary: true, url: assetUrl("demo-products/mechanical-keyboard.png") }],
   },
   {
     id: "10000000-0000-4000-8000-000000000003",
@@ -78,8 +78,8 @@ const DEMO_PRODUCTS: StaticProductRecord[] = [
     price: "34.00",
     category: DEMO_CATEGORIES[1],
     availability: "IN_STOCK",
-    primaryImage: null,
-    images: [],
+    primaryImage: { altText: "Laptop Stand", sortOrder: 0, isPrimary: true, url: assetUrl("demo-products/adjustable-laptop-stand.png") },
+    images: [{ altText: "Laptop Stand", sortOrder: 0, isPrimary: true, url: assetUrl("demo-products/adjustable-laptop-stand.png") }],
   },
   {
     id: "10000000-0000-4000-8000-000000000005",
