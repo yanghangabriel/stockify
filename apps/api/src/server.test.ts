@@ -107,6 +107,27 @@ describe("API production safeguards", () => {
     assert.equal(response.status, 401);
   });
 
+  it("requires the existing authentication middleware for product image routes", async () => {
+    const response = await fetch(`${baseUrl}/api/products/00000000-0000-4000-8000-000000000001/images`, { method: "POST" });
+    assert.equal(response.status, 401);
+  });
+
+  it("rejects unauthenticated product deletion", async () => {
+    const response = await fetch(`${baseUrl}/api/products/00000000-0000-4000-8000-000000000001`, { method: "DELETE" });
+    assert.equal(response.status, 401);
+  });
+
+  it("keeps admin product and inventory APIs behind authentication", async () => {
+    assert.equal((await fetch(`${baseUrl}/api/products`)).status, 401);
+    assert.equal((await fetch(`${baseUrl}/api/inventory`)).status, 401);
+  });
+
+  it("routes storefront traffic before authentication without opening the database for invalid slugs", async () => {
+    const response = await fetch(`${baseUrl}/api/storefront/INVALID`);
+    assert.equal(response.status, 404);
+    assert.notEqual(response.status, 401);
+  });
+
   it("returns a consistent JSON response for unknown routes", async () => {
     const response = await fetch(`${baseUrl}/does-not-exist`);
     assert.equal(response.status, 404);

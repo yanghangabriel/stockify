@@ -138,17 +138,29 @@ router.post("/", requireWorkspace, requireWorkspaceRole("Owner"), async (req, re
   } catch (error) { logFailure("Failed to create workspace", error); fail(res, 500, "Could not create the workspace"); }
 });
 
-router.patch("/current", requireWorkspace, requireWorkspaceRole("Owner"), async (req, res) => {
+router.patch("/current", requireWorkspace, requireWorkspaceRole("Owner", "Admin"), async (req, res) => {
   const body = (req.body ?? {}) as Record<string, unknown>;
-  const name = typeof body.name === "string" ? body.name.trim() : "";
-  const description = typeof body.description === "string" && body.description.trim() ? body.description.trim() : null;
+  const current = await db.orm.public.Workspace.first({ id: req.workspaceId! });
+  if (!current) { fail(res, 404, "Workspace not found"); return; }
+  const name = body.name === undefined ? current.name : (typeof body.name === "string" ? body.name.trim() : "");
+  const description = body.description === undefined ? current.description : (typeof body.description === "string" && body.description.trim() ? body.description.trim() : null);
+  const storefrontSlug = body.storefrontSlug === undefined ? current.storefrontSlug : (typeof body.storefrontSlug === "string" && body.storefrontSlug.trim() ? body.storefrontSlug.trim().toLowerCase() : null);
+  const storefrontEnabled = body.storefrontEnabled === undefined ? current.storefrontEnabled : body.storefrontEnabled;
+  if (req.workspaceRole !== "Owner" && body.name !== undefined) { fail(res, 403, "Only a workspace owner can change the workspace name"); return; }
   if (!name || name.length > 100 || (description && description.length > 500)) { fail(res, 400, "Workspace name is required (100 characters maximum); description must be 500 characters or less"); return; }
+  if (storefrontSlug !== null && (typeof storefrontSlug !== "string" || storefrontSlug.length > 63 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(storefrontSlug))) { fail(res, 400, "Storefront slug must use lowercase letters, numbers, and single hyphens (63 characters maximum)"); return; }
+  if (typeof storefrontEnabled !== "boolean") { fail(res, 400, "Storefront enabled must be true or false"); return; }
+  if (storefrontEnabled && !storefrontSlug) { fail(res, 400, "Set a storefront slug before enabling the storefront"); return; }
   try {
-    const workspace = await db.orm.public.Workspace.where({ id: req.workspaceId! }).update({ name, description });
+    const workspace = await db.orm.public.Workspace.where({ id: req.workspaceId! }).update({ name, description, storefrontSlug, storefrontEnabled });
     if (!workspace) { fail(res, 404, "Workspace not found"); return; }
     await auditActivity(req, { action: "Updated", module: "Workspace", recordId: workspace.id, description: `Updated workspace settings for ${workspace.name}` });
     res.json({ success: true, data: workspace });
-  } catch (error) { logFailure("Failed to update workspace", error); fail(res, 500, "Could not update the workspace"); }
+  } catch (error) {
+    logFailure("Failed to update workspace", error);
+    if (error && typeof error === "object" && "code" in error && error.code === "23505") { fail(res, 409, "That storefront URL is already in use"); return; }
+    fail(res, 500, "Could not update the workspace");
+  }
 });
 
 router.patch("/profile", requireWorkspace, async (req, res) => {

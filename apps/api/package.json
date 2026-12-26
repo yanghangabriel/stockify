@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "tsx --test src/server.test.ts",
+    "test": "tsx --test src/server.test.ts src/productImages.test.ts src/productImageCleanup.test.ts src/storefront.test.ts src/productPublishing.test.ts src/orders.test.ts",
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
@@ -23,6 +23,7 @@
     "typescript": "^6.0.3"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.120.0",
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
     "@prisma/orm-family-sql": "^8.0.0-rc.28",

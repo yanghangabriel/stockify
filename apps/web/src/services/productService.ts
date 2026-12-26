@@ -9,6 +9,9 @@ export interface Product {
   costPrice: string | null;
   minStock: number;
   categoryId: string | null;
+  slug: string | null;
+  isPublished: boolean;
+  publishedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -107,6 +110,17 @@ export interface PurchaseOrderReceipt {
 export interface PurchaseOrderDetail extends PurchaseOrderSummary {
   supplier: Supplier | null; items: PurchaseOrderLine[]; receipts: PurchaseOrderReceipt[];
 }
+
+export type CustomerOrderStatus = "PENDING_PAYMENT" | "PROCESSING" | "SHIPPED" | "COMPLETED" | "CANCELLED";
+export interface CustomerOrder {
+  id: string; orderNumber: string; customerName: string; customerEmail: string; customerPhone: string | null;
+  shippingAddress: string; subtotal: string; shippingFee: string; total: string; status: CustomerOrderStatus;
+  paymentStatus: string; paymentMethod: string | null; demoPaymentReference: string | null; createdAt: string; updatedAt: string;
+}
+export interface CustomerOrderDetail extends CustomerOrder {
+  items: Array<{ id: string; productName: string; productSku: string; productSlug: string; quantity: number; unitPrice: string; lineTotal: string }>;
+  history: Array<{ id: string; fromStatus: string | null; toStatus: string; note: string | null; createdAt: string }>;
+}
 export interface CreatedPurchaseOrder { id: string; orderNumber: string; supplierId: string; status: string; createdAt: string }
 export interface PurchaseOrderInput {
   supplierId: string; expectedDeliveryAt: string | null; notes: string | null;
@@ -131,6 +145,8 @@ export interface ProductInput {
   costPrice: number | null;
   minStock: number;
   categoryId: string | null;
+  slug?: string | null;
+  isPublished?: boolean;
 }
 
 // Kept so existing imports of CreateProductInput keep working.
@@ -222,6 +238,11 @@ export function updateSupplier(id: string, input: SupplierInput): Promise<Suppli
 }
 export async function deleteSupplier(id: string): Promise<void> { await request(`/api/suppliers/${encodeURIComponent(id)}`, { method: "DELETE" }); }
 export function getPurchaseOrders(): Promise<PurchaseOrderSummary[]> { return request<PurchaseOrderSummary[]>("/api/purchase-orders"); }
+export function getCustomerOrders(): Promise<CustomerOrder[]> { return request<CustomerOrder[]>("/api/orders"); }
+export function getCustomerOrder(id: string): Promise<CustomerOrderDetail> { return request<CustomerOrderDetail>(`/api/orders/${encodeURIComponent(id)}`); }
+export function updateCustomerOrderStatus(id: string, status: CustomerOrderStatus): Promise<CustomerOrder> {
+  return request<CustomerOrder>(`/api/orders/${encodeURIComponent(id)}/status`, { method: "PATCH", headers: jsonHeaders, body: JSON.stringify({ status }) });
+}
 export function getPurchaseOrder(id: string): Promise<PurchaseOrderDetail> { return request<PurchaseOrderDetail>(`/api/purchase-orders/${encodeURIComponent(id)}`); }
 export function createPurchaseOrder(input: PurchaseOrderInput): Promise<CreatedPurchaseOrder> {
   return request<CreatedPurchaseOrder>("/api/purchase-orders", { method: "POST", headers: jsonHeaders, body: JSON.stringify(input) });
@@ -234,7 +255,7 @@ export function receivePurchaseOrder(id: string, input: PurchaseOrderReceiptInpu
 }
 
 export interface Workspace {
-  id: string; name: string; description: string | null; role: "Owner" | "Admin" | "Staff" | "Viewer";
+  id: string; name: string; description: string | null; storefrontSlug: string | null; storefrontEnabled: boolean; role: "Owner" | "Admin" | "Staff" | "Viewer";
   createdAt: string; updatedAt?: string;
 }
 export interface WorkspaceMember {
@@ -252,8 +273,48 @@ export function createWorkspace(input: { name: string; description: string | nul
 export function activateInitialOwner(): Promise<Workspace> {
   return request<Workspace>("/api/workspaces/bootstrap-owner", { method: "POST" });
 }
-export function updateWorkspace(input: { name: string; description: string | null }): Promise<Workspace> {
+export function updateWorkspace(input: { name?: string; description?: string | null; storefrontSlug?: string | null; storefrontEnabled?: boolean }): Promise<Workspace> {
   return request<Workspace>("/api/workspaces/current", { method: "PATCH", headers: jsonHeaders, body: JSON.stringify(input) });
+}
+
+export interface ProductImage {
+  id: string; productId: string; altText: string | null; sortOrder: number; isPrimary: boolean; createdAt: string; url: string;
+}
+
+export function getProductImages(productId: string): Promise<ProductImage[]> {
+  return request<ProductImage[]>(`/api/products/${encodeURIComponent(productId)}/images`);
+}
+export function updateProductImage(productId: string, imageId: string, input: Partial<Pick<ProductImage, "altText" | "sortOrder" | "isPrimary">>): Promise<ProductImage> {
+  return request<ProductImage>(`/api/products/${encodeURIComponent(productId)}/images/${encodeURIComponent(imageId)}`, { method: "PATCH", headers: jsonHeaders, body: JSON.stringify(input) });
+}
+export async function deleteProductImage(productId: string, imageId: string): Promise<{ cleanupPending: boolean }> {
+  return request<{ cleanupPending: boolean }>(`/api/products/${encodeURIComponent(productId)}/images/${encodeURIComponent(imageId)}`, { method: "DELETE" });
+}
+export async function uploadProductImage(productId: string, file: File, onProgress: (percent: number) => void, replaceImageId?: string): Promise<ProductImage> {
+  let accessToken: string | null = null;
+  if (supabase) {
+    const { data: { session } } = await supabase.auth.getSession();
+    accessToken = session?.access_token ?? null;
+  }
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open(replaceImageId ? "PUT" : "POST", `${apiBaseUrl}/api/products/${encodeURIComponent(productId)}/images${replaceImageId ? `/${encodeURIComponent(replaceImageId)}/file` : ""}`);
+    if (accessToken) xhr.setRequestHeader("Authorization", `Bearer ${accessToken}`);
+    const workspaceId = getActiveWorkspaceId();
+    if (workspaceId) xhr.setRequestHeader("x-workspace-id", workspaceId);
+    xhr.setRequestHeader("Content-Type", file.type);
+    xhr.upload.onprogress = (event) => { if (event.lengthComputable) onProgress(Math.round(event.loaded / event.total * 100)); };
+    xhr.onerror = () => reject(new Error("Could not reach the server. Is the API running?"));
+    xhr.onload = () => {
+      try {
+        const result = JSON.parse(xhr.responseText) as ApiResponse<ProductImage | { image: ProductImage }>;
+        if (xhr.status < 200 || xhr.status >= 300 || !result.success || result.data === undefined) { reject(new Error(result.message || "Image upload failed")); return; }
+        const data = result.data;
+        resolve("image" in data ? data.image : data);
+      } catch { reject(new Error("Could not read the image upload response")); }
+    };
+    xhr.send(file);
+  });
 }
 export function getWorkspaceMembers(): Promise<{ members: WorkspaceMember[]; invitations: WorkspaceInvitation[] }> {
   return request("/api/workspaces/members");

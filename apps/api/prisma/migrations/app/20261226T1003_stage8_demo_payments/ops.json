@@ -1,0 +1,467 @@
+[
+  {
+    "id": "table.DemoPaymentAttempt",
+    "label": "Create table \"DemoPaymentAttempt\"",
+    "summary": "Creates table \"DemoPaymentAttempt\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "DemoPaymentAttempt"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"DemoPaymentAttempt\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"DemoPaymentAttempt\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"DemoPaymentAttempt\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"DemoPaymentAttempt\"",
+        "sql": "CREATE TABLE \"public\".\"DemoPaymentAttempt\" (\n  \"createdAt\" timestamptz(3) DEFAULT (now()) NOT NULL,\n  \"demoStatus\" text NOT NULL,\n  \"id\" uuid NOT NULL,\n  \"idempotencyKeyHash\" text NOT NULL,\n  \"orderId\" uuid NOT NULL,\n  \"payloadHash\" text NOT NULL,\n  \"paymentMethod\" text NOT NULL,\n  \"transactionReference\" text NOT NULL,\n  \"workspaceId\" uuid NOT NULL,\n  PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"DemoPaymentAttempt\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"DemoPaymentAttempt\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"DemoPaymentAttempt\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "column.public.Order.demoPaymentReference",
+    "label": "Add column \"demoPaymentReference\" to \"Order\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "demoPaymentReference",
+        "table": "Order"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"demoPaymentReference\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "Order",
+          "demoPaymentReference"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"demoPaymentReference\" on \"Order\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"demoPaymentReference\"",
+        "sql": "ALTER TABLE \"public\".\"Order\" ADD COLUMN \"demoPaymentReference\" text"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"demoPaymentReference\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "Order",
+          "demoPaymentReference"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"demoPaymentReference\" on \"Order\""
+        }
+      },
+      {
+        "description": "verify column \"demoPaymentReference\" has type \"text\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "Order",
+          "demoPaymentReference",
+          "text"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.Order.paymentMethod",
+    "label": "Add column \"paymentMethod\" to \"Order\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "paymentMethod",
+        "table": "Order"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"paymentMethod\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "Order",
+          "paymentMethod"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"paymentMethod\" on \"Order\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"paymentMethod\"",
+        "sql": "ALTER TABLE \"public\".\"Order\" ADD COLUMN \"paymentMethod\" text"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"paymentMethod\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "Order",
+          "paymentMethod"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"paymentMethod\" on \"Order\""
+        }
+      },
+      {
+        "description": "verify column \"paymentMethod\" has type \"text\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "Order",
+          "paymentMethod",
+          "text"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "unique.DemoPaymentAttempt.DemoPaymentAttempt_workspaceId_idempotencyKeyHash_key",
+    "label": "Add unique constraint on \"DemoPaymentAttempt\" (workspaceId, idempotencyKeyHash)",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "unique",
+        "name": "DemoPaymentAttempt_workspaceId_idempotencyKeyHash_key",
+        "table": "DemoPaymentAttempt"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"DemoPaymentAttempt_workspaceId_idempotencyKeyHash_key\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "DemoPaymentAttempt_workspaceId_idempotencyKeyHash_key",
+          "public",
+          "\"public\".\"DemoPaymentAttempt\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"DemoPaymentAttempt_workspaceId_idempotencyKeyHash_key\" on \"DemoPaymentAttempt\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add unique constraint \"DemoPaymentAttempt_workspaceId_idempotencyKeyHash_key\"",
+        "sql": "ALTER TABLE \"public\".\"DemoPaymentAttempt\" ADD CONSTRAINT \"DemoPaymentAttempt_workspaceId_idempotencyKeyHash_key\" UNIQUE (\"workspaceId\", \"idempotencyKeyHash\")"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify unique constraint \"DemoPaymentAttempt_workspaceId_idempotencyKeyHash_key\" exists on (workspaceId, idempotencyKeyHash)",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb)) AS \"result\"",
+        "params": [
+          "DemoPaymentAttempt_workspaceId_idempotencyKeyHash_key",
+          "public",
+          "\"public\".\"DemoPaymentAttempt\"",
+          "u",
+          "[\"workspaceId\",\"idempotencyKeyHash\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.DemoPaymentAttempt.DemoPaymentAttempt_orderId_createdAt_idx_cf5e070a",
+    "label": "Create index \"DemoPaymentAttempt_orderId_createdAt_idx_cf5e070a\" on \"DemoPaymentAttempt\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "DemoPaymentAttempt_orderId_createdAt_idx_cf5e070a",
+        "table": "DemoPaymentAttempt"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"DemoPaymentAttempt_orderId_createdAt_idx_cf5e070a\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"DemoPaymentAttempt_orderId_createdAt_idx_cf5e070a\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"DemoPaymentAttempt_orderId_createdAt_idx_cf5e070a\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"DemoPaymentAttempt_orderId_createdAt_idx_cf5e070a\"",
+        "sql": "CREATE INDEX \"DemoPaymentAttempt_orderId_createdAt_idx_cf5e070a\" ON \"public\".\"DemoPaymentAttempt\" (\"orderId\", \"createdAt\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"DemoPaymentAttempt_orderId_createdAt_idx_cf5e070a\" exists on \"DemoPaymentAttempt\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"DemoPaymentAttempt_orderId_createdAt_idx_cf5e070a\"",
+          "i",
+          "I",
+          "\"public\".\"DemoPaymentAttempt\"",
+          "btree",
+          "[\"orderId\",\"createdAt\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.DemoPaymentAttempt.DemoPaymentAttempt_orderId_idx_d284871b",
+    "label": "Create index \"DemoPaymentAttempt_orderId_idx_d284871b\" on \"DemoPaymentAttempt\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "DemoPaymentAttempt_orderId_idx_d284871b",
+        "table": "DemoPaymentAttempt"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"DemoPaymentAttempt_orderId_idx_d284871b\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"DemoPaymentAttempt_orderId_idx_d284871b\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"DemoPaymentAttempt_orderId_idx_d284871b\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"DemoPaymentAttempt_orderId_idx_d284871b\"",
+        "sql": "CREATE INDEX \"DemoPaymentAttempt_orderId_idx_d284871b\" ON \"public\".\"DemoPaymentAttempt\" (\"orderId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"DemoPaymentAttempt_orderId_idx_d284871b\" exists on \"DemoPaymentAttempt\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"DemoPaymentAttempt_orderId_idx_d284871b\"",
+          "i",
+          "I",
+          "\"public\".\"DemoPaymentAttempt\"",
+          "btree",
+          "[\"orderId\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.DemoPaymentAttempt.DemoPaymentAttempt_workspaceId_idx_ba65f874",
+    "label": "Create index \"DemoPaymentAttempt_workspaceId_idx_ba65f874\" on \"DemoPaymentAttempt\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "DemoPaymentAttempt_workspaceId_idx_ba65f874",
+        "table": "DemoPaymentAttempt"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"DemoPaymentAttempt_workspaceId_idx_ba65f874\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"DemoPaymentAttempt_workspaceId_idx_ba65f874\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"DemoPaymentAttempt_workspaceId_idx_ba65f874\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"DemoPaymentAttempt_workspaceId_idx_ba65f874\"",
+        "sql": "CREATE INDEX \"DemoPaymentAttempt_workspaceId_idx_ba65f874\" ON \"public\".\"DemoPaymentAttempt\" (\"workspaceId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"DemoPaymentAttempt_workspaceId_idx_ba65f874\" exists on \"DemoPaymentAttempt\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"DemoPaymentAttempt_workspaceId_idx_ba65f874\"",
+          "i",
+          "I",
+          "\"public\".\"DemoPaymentAttempt\"",
+          "btree",
+          "[\"workspaceId\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.DemoPaymentAttempt.DemoPaymentAttempt_orderId_fkey",
+    "label": "Add foreign key \"DemoPaymentAttempt_orderId_fkey\" on \"DemoPaymentAttempt\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "DemoPaymentAttempt_orderId_fkey",
+        "table": "DemoPaymentAttempt"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"DemoPaymentAttempt_orderId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "DemoPaymentAttempt_orderId_fkey",
+          "public",
+          "\"public\".\"DemoPaymentAttempt\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"DemoPaymentAttempt_orderId_fkey\" on \"DemoPaymentAttempt\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"DemoPaymentAttempt_orderId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"DemoPaymentAttempt\"\nADD CONSTRAINT \"DemoPaymentAttempt_orderId_fkey\"\nFOREIGN KEY (\"orderId\")\nREFERENCES \"public\".\"Order\" (\"id\")\nON DELETE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"DemoPaymentAttempt_orderId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "DemoPaymentAttempt_orderId_fkey",
+          "public",
+          "\"public\".\"DemoPaymentAttempt\"",
+          "f",
+          "[\"orderId\"]",
+          "\"public\".\"Order\"",
+          "[\"id\"]",
+          "c",
+          "a"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.DemoPaymentAttempt.DemoPaymentAttempt_workspaceId_fkey",
+    "label": "Add foreign key \"DemoPaymentAttempt_workspaceId_fkey\" on \"DemoPaymentAttempt\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "DemoPaymentAttempt_workspaceId_fkey",
+        "table": "DemoPaymentAttempt"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"DemoPaymentAttempt_workspaceId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "DemoPaymentAttempt_workspaceId_fkey",
+          "public",
+          "\"public\".\"DemoPaymentAttempt\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"DemoPaymentAttempt_workspaceId_fkey\" on \"DemoPaymentAttempt\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"DemoPaymentAttempt_workspaceId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"DemoPaymentAttempt\"\nADD CONSTRAINT \"DemoPaymentAttempt_workspaceId_fkey\"\nFOREIGN KEY (\"workspaceId\")\nREFERENCES \"public\".\"Workspace\" (\"id\")"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"DemoPaymentAttempt_workspaceId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "DemoPaymentAttempt_workspaceId_fkey",
+          "public",
+          "\"public\".\"DemoPaymentAttempt\"",
+          "f",
+          "[\"workspaceId\"]",
+          "\"public\".\"Workspace\"",
+          "[\"id\"]",
+          "a",
+          "a"
+        ]
+      }
+    ]
+  }
+]

@@ -4,6 +4,12 @@ import { requireWorkspaceRole } from "../middleware/auth.js";
 import { db } from "../prisma/db.js";
 import { auditActivity } from "../services/activity.js";
 import { logFailure } from "../services/logger.js";
+import { createProductImageStorage } from "../services/productImageStorage.js";
+import {
+  deleteProductAndQueueImages,
+  ProductImageCleanupUnavailableError,
+  retryProductImageCleanup,
+} from "../services/productImageCleanup.js";
 
 const router = Router();
 
@@ -32,6 +38,16 @@ function hasSqlState(error: unknown, code: string): boolean {
   return false;
 }
 
+function sqlConstraint(error: unknown): string | null {
+  let current: unknown = error;
+  for (let depth = 0; depth < 4 && current && typeof current === "object"; depth++) {
+    const item = current as { constraint?: unknown; cause?: unknown };
+    if (typeof item.constraint === "string") return item.constraint;
+    current = item.cause;
+  }
+  return null;
+}
+
 // 23505 = unique violation (the SKU already exists)
 const isUniqueViolation = (error: unknown) => hasSqlState(error, "23505");
 // 23503 = foreign key violation (another table still points at this row)
@@ -45,19 +61,21 @@ interface ProductValues {
   costPrice: string | null;
   minStock: number;
   categoryId: string | null;
+  slug?: string | null;
+  isPublished?: boolean;
 }
 
-type ParsedProduct =
+export type ParsedProduct =
   | { ok: true; value: ProductValues }
   | { ok: false; message: string };
 
 // Validates the request body for BOTH create (POST) and update (PUT).
 // For updates, minStock must be sent so it is never silently reset.
-function parseProductBody(
+export function parseProductBody(
   body: unknown,
   options: { requireMinStock: boolean }
 ): ParsedProduct {
-  const { sku, name, description, price, costPrice, minStock, categoryId } =
+  const { sku, name, description, price, costPrice, minStock, categoryId, slug, isPublished } =
     (body ?? {}) as Record<string, unknown>;
 
   if (
@@ -98,6 +116,17 @@ function parseProductBody(
     parsedCategoryId = categoryId;
   }
 
+  const parsedSlug = typeof slug === "string" && slug.trim() ? slug.trim().toLowerCase() : null;
+  if (parsedSlug !== null && (parsedSlug.length > 100 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(parsedSlug))) {
+    return { ok: false, message: "Product slug must use lowercase letters, numbers, and single hyphens" };
+  }
+  if (isPublished !== undefined && typeof isPublished !== "boolean") {
+    return { ok: false, message: "Published status must be true or false" };
+  }
+  if (isPublished === true && !parsedSlug) {
+    return { ok: false, message: "A product slug is required before publishing" };
+  }
+
   return {
     ok: true,
     value: {
@@ -110,8 +139,28 @@ function parseProductBody(
       costPrice: costPrice === undefined || costPrice === null ? null : String(costPrice),
       minStock: typeof minStock === "number" ? minStock : 10,
       categoryId: parsedCategoryId,
+      ...(Object.hasOwn((body ?? {}) as Record<string, unknown>, "slug") ? { slug: parsedSlug } : {}),
+      ...(typeof isPublished === "boolean" ? { isPublished } : {}),
     },
   };
+}
+
+export function publicationFields(
+  current: { isPublished: boolean; publishedAt: Date | null; slug: string | null },
+  input: { isPublished?: boolean; slug?: string | null },
+  now = new Date(),
+) {
+  const isPublished = input.isPublished ?? current.isPublished;
+  const slug = input.slug === undefined ? current.slug : input.slug;
+  return {
+    isPublished,
+    slug,
+    publishedAt: isPublished ? (current.isPublished ? current.publishedAt : now) : null,
+  };
+}
+
+export function newProductPublicationFields() {
+  return { isPublished: false, publishedAt: null } as const;
 }
 
 // ---------------------------------------------------------------------------
@@ -158,7 +207,7 @@ router.post("/", requireWorkspaceRole("Owner", "Admin"), async (req, res) => {
       }
     }
 
-    const product = await db.orm.public.Product.create({ ...parsed.value, workspaceId: req.workspaceId! });
+    const product = await db.orm.public.Product.create({ ...parsed.value, ...newProductPublicationFields(), workspaceId: req.workspaceId! });
     await auditActivity(req, { action: "Created", module: "Products", recordId: product.id, description: `Created product ${product.name} (${product.sku})` });
 
     res.status(201).json({
@@ -170,6 +219,10 @@ router.post("/", requireWorkspaceRole("Owner", "Admin"), async (req, res) => {
     logFailure("Failed to create product", error);
 
     if (isUniqueViolation(error)) {
+      if (sqlConstraint(error) === "Product_workspaceId_slug_key") {
+        res.status(409).json({ success: false, message: "Another product in this workspace already uses that storefront slug." });
+        return;
+      }
       res.status(409).json({
         success: false,
         message: "A product with this SKU already exists. Please use a different SKU.",
@@ -212,7 +265,20 @@ router.put("/:id", requireWorkspaceRole("Owner", "Admin"), async (req, res) => {
       }
     }
 
-    const updated = await db.orm.public.Product.where({ id, workspaceId: req.workspaceId! }).update(parsed.value);
+    const current = await db.orm.public.Product.first({ id, workspaceId: req.workspaceId! });
+    if (!current) {
+      res.status(404).json({ success: false, message: "Product not found. It may have been deleted." });
+      return;
+    }
+    const publication = publicationFields(current, parsed.value);
+    if (publication.isPublished && !publication.slug) {
+      res.status(400).json({ success: false, message: "A product slug is required before publishing" });
+      return;
+    }
+    const updated = await db.orm.public.Product.where({ id, workspaceId: req.workspaceId! }).update({
+      ...parsed.value,
+      ...publication,
+    });
 
     if (!updated) {
       res.status(404).json({ success: false, message: "Product not found. It may have been deleted." });
@@ -230,6 +296,10 @@ router.put("/:id", requireWorkspaceRole("Owner", "Admin"), async (req, res) => {
     logFailure("Failed to update product", error);
 
     if (isUniqueViolation(error)) {
+      if (sqlConstraint(error) === "Product_workspaceId_slug_key") {
+        res.status(409).json({ success: false, message: "Another product in this workspace already uses that storefront slug." });
+        return;
+      }
       res.status(409).json({
         success: false,
         message: "Another product already uses this SKU. Please use a different SKU.",
@@ -265,6 +335,15 @@ router.delete("/:id", requireWorkspaceRole("Owner", "Admin"), async (req, res) =
 
     const product = await db.orm.public.Product.first({ id, workspaceId: req.workspaceId! });
     if (!product) {
+      try {
+        const retry = await retryProductImageCleanup(db, req.workspaceId!, id, createProductImageStorage());
+        if (retry.pendingCount > 0) {
+          res.status(202).json({ success: true, message: "Product is deleted; image cleanup is still pending", data: { id, cleanupPending: true, pendingCount: retry.pendingCount } });
+          return;
+        }
+      } catch {
+        // No live product or cleanup job is exposed when the workspace-scoped retry lookup fails.
+      }
       res.status(404).json({ success: false, message: "Product not found. It may have already been deleted." });
       return;
     }
@@ -293,19 +372,37 @@ router.delete("/:id", requireWorkspaceRole("Owner", "Admin"), async (req, res) =
       return;
     }
 
-    const deleted = await db.orm.public.Product.where({ id, workspaceId: req.workspaceId! }).delete();
+    const imageRows = await db.orm.public.ProductImage.where({ productId: id }).all();
+    const storage = createProductImageStorage();
+    if (imageRows.length > 0 && !storage) {
+      res.status(503).json({ success: false, message: "Product image cleanup is not configured; the product was not deleted" });
+      return;
+    }
 
-    if (!deleted) {
+    let deletion: Awaited<ReturnType<typeof deleteProductAndQueueImages>>;
+    try {
+      deletion = await deleteProductAndQueueImages(db, req.workspaceId!, id, storage);
+    } catch (error) {
+      logFailure("Could not safely queue product image cleanup", error);
+      if (error instanceof ProductImageCleanupUnavailableError || imageRows.length > 0) {
+        res.status(503).json({ success: false, message: "Product image cleanup could not be recorded; the product was not deleted" });
+        return;
+      }
+      throw error;
+    }
+
+    if (deletion.kind === "not-found") {
       res.status(404).json({ success: false, message: "Product not found. It may have already been deleted." });
       return;
     }
 
     await auditActivity(req, { action: "Deleted", module: "Products", recordId: id, description: `Deleted product ${product.name} (${product.sku})` });
 
-    res.status(200).json({
+    const cleanupPending = deletion.cleanup.pendingCount > 0;
+    res.status(cleanupPending ? 202 : 200).json({
       success: true,
-      message: "Product deleted successfully",
-      data: { id },
+      message: cleanupPending ? "Product deleted; image cleanup is pending" : "Product deleted successfully",
+      data: { id, cleanupPending, pendingCount: deletion.cleanup.pendingCount },
     });
   } catch (error) {
     logFailure("Failed to delete product", error);

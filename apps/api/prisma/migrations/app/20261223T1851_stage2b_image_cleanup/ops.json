@@ -1,0 +1,147 @@
+[
+  {
+    "id": "table.ProductImageCleanup",
+    "label": "Create table \"ProductImageCleanup\"",
+    "summary": "Creates table \"ProductImageCleanup\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "ProductImageCleanup"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"ProductImageCleanup\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"ProductImageCleanup\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"ProductImageCleanup\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"ProductImageCleanup\"",
+        "sql": "CREATE TABLE \"public\".\"ProductImageCleanup\" (\n  \"createdAt\" timestamptz(3) DEFAULT (now()) NOT NULL,\n  \"id\" uuid NOT NULL,\n  \"lastAttemptAt\" timestamptz(3),\n  \"lastError\" text,\n  \"lockedUntil\" timestamptz(3),\n  \"productId\" uuid NOT NULL,\n  \"productImageId\" uuid NOT NULL,\n  \"retryAttempts\" int4 DEFAULT 0 NOT NULL,\n  \"storageDeleted\" bool DEFAULT false NOT NULL,\n  \"storagePath\" text NOT NULL,\n  \"workspaceId\" uuid NOT NULL,\n  PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"ProductImageCleanup\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"ProductImageCleanup\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"ProductImageCleanup\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "unique.ProductImageCleanup.ProductImageCleanup_storagePath_key",
+    "label": "Add unique constraint on \"ProductImageCleanup\" (storagePath)",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "unique",
+        "name": "ProductImageCleanup_storagePath_key",
+        "table": "ProductImageCleanup"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"ProductImageCleanup_storagePath_key\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "ProductImageCleanup_storagePath_key",
+          "public",
+          "\"public\".\"ProductImageCleanup\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"ProductImageCleanup_storagePath_key\" on \"ProductImageCleanup\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add unique constraint \"ProductImageCleanup_storagePath_key\"",
+        "sql": "ALTER TABLE \"public\".\"ProductImageCleanup\" ADD CONSTRAINT \"ProductImageCleanup_storagePath_key\" UNIQUE (\"storagePath\")"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify unique constraint \"ProductImageCleanup_storagePath_key\" exists on (storagePath)",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb)) AS \"result\"",
+        "params": [
+          "ProductImageCleanup_storagePath_key",
+          "public",
+          "\"public\".\"ProductImageCleanup\"",
+          "u",
+          "[\"storagePath\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.ProductImageCleanup.ProductImageCleanup_workspaceId_productId_idx_c3971ba9",
+    "label": "Create index \"ProductImageCleanup_workspaceId_productId_idx_c3971ba9\" on \"ProductImageCleanup\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "ProductImageCleanup_workspaceId_productId_idx_c3971ba9",
+        "table": "ProductImageCleanup"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"ProductImageCleanup_workspaceId_productId_idx_c3971ba9\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"ProductImageCleanup_workspaceId_productId_idx_c3971ba9\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"ProductImageCleanup_workspaceId_productId_idx_c3971ba9\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"ProductImageCleanup_workspaceId_productId_idx_c3971ba9\"",
+        "sql": "CREATE INDEX \"ProductImageCleanup_workspaceId_productId_idx_c3971ba9\" ON \"public\".\"ProductImageCleanup\" (\"workspaceId\", \"productId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"ProductImageCleanup_workspaceId_productId_idx_c3971ba9\" exists on \"ProductImageCleanup\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"ProductImageCleanup_workspaceId_productId_idx_c3971ba9\"",
+          "i",
+          "I",
+          "\"public\".\"ProductImageCleanup\"",
+          "btree",
+          "[\"workspaceId\",\"productId\"]"
+        ]
+      }
+    ]
+  }
+]

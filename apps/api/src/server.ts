@@ -2,6 +2,7 @@ import "dotenv/config";
 import { randomUUID } from "node:crypto";
 import express, { type ErrorRequestHandler, type RequestHandler } from "express";
 import productsRouter from "./routes/products.js";
+import productImagesRouter from "./routes/productImages.js";
 import categoriesRouter from "./routes/categories.js";
 import inventoryRouter from "./routes/inventory.js";
 import warehousesRouter from "./routes/warehouses.js";
@@ -12,6 +13,8 @@ import workspacesRouter from "./routes/workspaces.js";
 import { requireAuth, requireWorkspace } from "./middleware/auth.js";
 import notificationsRouter from "./routes/notifications.js";
 import auditLogsRouter from "./routes/auditLogs.js";
+import storefrontRouter from "./routes/storefront.js";
+import ordersRouter from "./routes/orders.js";
 import { db } from "./prisma/db.js";
 
 const allowedOrigins = new Set(
@@ -100,10 +103,25 @@ app.get("/api/health", (_req, res) => {
   res.status(200).json({ status: "ok", message: "Stockify API is running", timestamp: new Date().toISOString() });
 });
 
+app.get("/api/health/ready", async (_req, res) => {
+  try {
+    // Read-only query: distinguishes a running process from an API that can reach PostgreSQL.
+    await db.orm.public.Workspace.first({ id: "00000000-0000-0000-0000-000000000000" });
+    res.status(200).json({ status: "ok", database: "ok", timestamp: new Date().toISOString() });
+  } catch {
+    res.status(503).json({ status: "unavailable", database: "unavailable" });
+  }
+});
+
+// Public storefront routes are deliberately mounted before authenticated admin APIs.
+app.use("/api/storefront", storefrontRouter);
+app.use("/api/storefront", ordersRouter);
 app.use("/api/workspaces", requireAuth, workspacesRouter);
 app.use("/api", requireAuth, requireWorkspace);
+app.use("/api", ordersRouter);
 app.use("/api/notifications", notificationsRouter);
 app.use("/api/audit-logs", auditLogsRouter);
+app.use("/api/products/:productId/images", productImagesRouter);
 app.use("/api/products", productsRouter);
 app.use("/api/categories", categoriesRouter);
 app.use("/api/inventory", inventoryRouter);

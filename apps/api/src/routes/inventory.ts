@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { and, or } from "@prisma/orm-postgres/orm-client";
 import { requireWorkspaceRole } from "../middleware/auth.js";
 import { db } from "../prisma/db.js";
 import { auditActivity, notifyWorkspace } from "../services/activity.js";
@@ -122,6 +123,8 @@ router.post("/movements", requireWorkspaceRole("Owner", "Admin", "Staff"), async
 
   try {
     const movementResult = await db.transaction(async (tx) => {
+      // Match checkout's lock so stock reductions cannot race a new reservation.
+      await tx.execute(tx.raw.sql`LOCK TABLE "public"."Inventory" IN SHARE ROW EXCLUSIVE MODE`.affectedCount().build());
       const [product, warehouse] = await Promise.all([
         tx.orm.public.Product.first({ id: productId, workspaceId: req.workspaceId! }), tx.orm.public.Warehouse.first({ id: warehouseId, workspaceId: req.workspaceId! }),
       ]);
@@ -136,6 +139,17 @@ router.post("/movements", requireWorkspaceRole("Owner", "Admin", "Staff"), async
         : type === "OUT" ? previous - (quantity as number) : newQuantity as number;
       if (type === "ADJUSTMENT" && next === previous) throw new RequestError(400, "The new quantity matches the current quantity; no adjustment is needed");
       if (next < 0) throw new RequestError(409, `Only ${previous} units are available in ${warehouse.name}`);
+      if (next < previous) {
+        const [warehouses, stocks, reservations] = await Promise.all([
+          tx.orm.public.Warehouse.where({ workspaceId: req.workspaceId! }).all(),
+          tx.orm.public.Inventory.where((row) => and(row.productId.eq(productId), or(row.workspaceId.eq(req.workspaceId!), row.workspaceId.isNull()))).all(),
+          tx.orm.public.OrderReservation.where({ workspaceId: req.workspaceId! }).all(),
+        ]);
+        const warehouseIds = new Set(warehouses.map((entry) => entry.id));
+        const currentTotal = stocks.reduce((sum, row) => sum + (row.productId === productId && warehouseIds.has(row.warehouseId) ? row.quantity : 0), 0);
+        const activeReserved = reservations.reduce((sum, row) => sum + (row.productId === productId && row.releasedAt === null && row.expiresAt > new Date() ? row.quantity : 0), 0);
+        if (currentTotal - previous + next < activeReserved) throw new RequestError(409, `This change would put ${product.name} below the quantity reserved for pending customer orders`);
+      }
 
       if (stock) {
         // Optimistic compare-and-set prevents concurrent requests from silently overwriting stock.

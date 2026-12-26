@@ -7,7 +7,10 @@ import { TeamManagementPage, WorkspaceSettingsPage } from "./auth/WorkspacePages
 import { NotificationCenter } from "./auth/NotificationCenter";
 import { NotificationPreferencesPage } from "./auth/NotificationPreferencesPage";
 import { AuditLogsPage } from "./auth/AuditLogsPage";
+import { StorefrontManagementPage } from "./auth/StorefrontManagementPage";
+import { CustomerOrdersPage } from "./auth/CustomerOrdersPage";
 import { useWorkspace } from "./auth/WorkspaceContext";
+import { formatDemoCatalogSummary, loadDemoCatalog } from "./services/demoCatalog";
 import "./App.css";
 import {
   createProduct,
@@ -57,7 +60,9 @@ import {
 
 function StockifyApplication() {
   const { user, signOut } = useAuth();
-  const { current: activeWorkspace, workspaces, selectWorkspace } = useWorkspace();
+  const { current: activeWorkspace, workspaces, selectWorkspace, refresh: refreshWorkspace } = useWorkspace();
+  const canManageCatalog = activeWorkspace?.role === "Owner" || activeWorkspace?.role === "Admin";
+  const [loadingDemoCatalog, setLoadingDemoCatalog] = useState(false);
   const [active, setActive] = useState("Overview");
   const [search, setSearch] = useState("");
   const [period, setPeriod] = useState<AnalyticsRange>("30d");
@@ -567,6 +572,25 @@ function StockifyApplication() {
     }
   }
 
+  async function handleLoadDemoProducts() {
+    if (!canManageCatalog || loadingDemoCatalog) return;
+    if (!window.confirm(
+      "Load the 8 NovaTech demo products (6 published for the storefront, 2 drafts) with 3 categories, 2 warehouses, and opening stock?\n\nExisting SKUs, categories, and warehouses will be skipped safely."
+    )) return;
+
+    setLoadingDemoCatalog(true);
+    try {
+      const result = await loadDemoCatalog(activeWorkspace);
+      await Promise.all([refreshProducts(), refreshCategories(), refreshPhase4Data(), refreshWorkspace()]);
+      setAnalyticsRefresh((value) => value + 1);
+      showToast(result.storefrontWarning || result.imageWarning ? "error" : "success", formatDemoCatalogSummary(result));
+    } catch (error) {
+      showToast("error", error instanceof Error ? error.message : "Could not load demo products.");
+    } finally {
+      setLoadingDemoCatalog(false);
+    }
+  }
+
   // Shows the category name instead of the raw ID
   function categoryLabel(categoryId: string | null) {
     if (!categoryId) return "Unassigned";
@@ -758,7 +782,8 @@ function StockifyApplication() {
 
   const navigation = [
     { section: "WORKSPACE", items: ["Overview", "Products", "Inventory", "Warehouses", "Stock Movements", "Low Stock Alerts"] },
-    { section: "MANAGEMENT", items: ["Categories", "Suppliers", "Orders", "Reports", "Notifications", "Audit Logs"] },
+    { section: "STOREFRONT", items: ["Storefront"] },
+    { section: "MANAGEMENT", items: ["Categories", "Suppliers", "Orders", "Customer Orders", "Reports", "Notifications", "Audit Logs"] },
     { section: "ACCOUNT", items: ["Team", "Workspace Settings", "Notification Preferences", "Profile"] },
   ];
 
@@ -783,7 +808,7 @@ function StockifyApplication() {
                   onClick={() => setActive(item)}
                 >
                   <span className="nav-symbol">
-                    {({ Overview: "◫", Products: "▦", Inventory: "▤", Warehouses: "⇄", "Stock Movements": "↕", "Low Stock Alerts": "!", Categories: "◈", Suppliers: "♙", Orders: "▣", Reports: "▥", Notifications: "♧", "Audit Logs": "≡", Team: "♙", "Workspace Settings": "⚙", "Notification Preferences": "⚙", Profile: "●" } as Record<string, string>)[item]}
+                    {({ Overview: "◫", Products: "▦", Inventory: "▤", Warehouses: "⇄", "Stock Movements": "↕", "Low Stock Alerts": "!", Storefront: "▣", Categories: "◈", Suppliers: "♙", Orders: "▣", "Customer Orders": "▣", Reports: "▥", Notifications: "♧", "Audit Logs": "≡", Team: "♙", "Workspace Settings": "⚙", "Notification Preferences": "⚙", Profile: "●" } as Record<string, string>)[item]}
                   </span>
                   {item}
                 </button>
@@ -829,7 +854,7 @@ function StockifyApplication() {
         </header>
 
         <div className="dashboard-content">
-          {active === "Profile" ? <ProfilePage /> : active === "Workspace Settings" ? <WorkspaceSettingsPage /> : active === "Team" ? <TeamManagementPage /> : active === "Notification Preferences" ? <NotificationPreferencesPage /> : active === "Audit Logs" ? <AuditLogsPage /> : active === "Notifications" ? <NotificationCenter variant="page" onNavigate={(destination) => setActive(destination)} /> : active === "Categories" ? (
+          {active === "Storefront" ? <StorefrontManagementPage key={activeWorkspace?.id ?? "none"} /> : active === "Customer Orders" ? <CustomerOrdersPage key={activeWorkspace?.id ?? "none"} /> : active === "Profile" ? <ProfilePage /> : active === "Workspace Settings" ? <WorkspaceSettingsPage /> : active === "Team" ? <TeamManagementPage /> : active === "Notification Preferences" ? <NotificationPreferencesPage /> : active === "Audit Logs" ? <AuditLogsPage /> : active === "Notifications" ? <NotificationCenter variant="page" onNavigate={(destination) => setActive(destination)} /> : active === "Categories" ? (
             <section className="panel products-panel">
               <div className="panel-header">
                 <div>
@@ -963,6 +988,17 @@ function StockifyApplication() {
   <strong>
     {products.length} {products.length === 1 ? "product" : "products"}
   </strong>
+
+  {canManageCatalog && (
+    <button
+      type="button"
+      className="secondary-button"
+      onClick={() => void handleLoadDemoProducts()}
+      disabled={loadingDemoCatalog}
+    >
+      {loadingDemoCatalog ? "Loading demo…" : "Load demo products"}
+    </button>
+  )}
 
   <button
     className="primary-button"

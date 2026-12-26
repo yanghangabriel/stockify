@@ -7,4 +7,3 @@ build/
 coverage/
 *.tsbuildinfo
 .DS_Store
-/console.log(JSON.stringify({reachable

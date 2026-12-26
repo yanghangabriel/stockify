@@ -7,7 +7,8 @@
     "doc": "docs"
   },
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "build": "npm run build --workspace=api && npm run build --workspace=web && npm run build --workspace=storefront",
+    "test": "npm run test --workspace=api && npm run test --workspace=storefront",
     "postinstall": "prisma skills sync || exit 0"
   },
   "keywords": [],
@@ -18,6 +19,7 @@
   "workspaces": [
     "apps/web",
     "apps/api",
+    "apps/storefront",
     "packages/shared"
   ],
   "dependencies": {

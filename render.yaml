@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: stockify-api
+    runtime: node
+    rootDir: .
+    buildCommand: npm ci && npm run build --workspace=api
+    startCommand: npm run start --workspace=api
+    healthCheckPath: /api/health/ready
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: TRUST_PROXY
+        value: "true"
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: STOCKIFY_INITIAL_OWNER_EMAIL
+        sync: false
+      - key: STOCKIFY_WEB_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false

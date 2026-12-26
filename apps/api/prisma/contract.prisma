@@ -5,6 +5,8 @@ namespace public {
     id             Uuid                  @id @onCreate(uuid())
     name           String
     description    String?
+    storefrontSlug String?                @unique
+    storefrontEnabled Boolean             @default(false)
     categories     Category[]
     products       Product[]
     warehouses     Warehouse[]
@@ -15,6 +17,9 @@ namespace public {
     purchaseOrderItems PurchaseOrderItem[]
     purchaseOrderReceipts PurchaseOrderReceipt[]
     purchaseOrderReceiptItems PurchaseOrderReceiptItem[]
+    customerOrders     Order[]
+    orderReservations OrderReservation[]
+    demoPaymentAttempts DemoPaymentAttempt[]
     memberships    WorkspaceMembership[]
     invitations    WorkspaceInvitation[]
     notifications Notification[]
@@ -122,18 +127,150 @@ namespace public {
     price              Decimal
     costPrice          Decimal?
     minStock           Int                     @default(10)
+    slug               String?
+    isPublished        Boolean                 @default(false)
+    publishedAt        DateTime?
     categoryId         Uuid?
     workspaceId        Uuid?
     workspace          Workspace?              @relation(fields: [workspaceId], references: [id])
     category           Category?               @relation(fields: [categoryId], references: [id])
     inventory          Inventory[]
+    images             ProductImage[]
     movements          StockMovement[]
     purchaseOrderItems PurchaseOrderItem[]
+    orderItems        OrderItem[]
+    orderReservations OrderReservation[]
     createdAt          DateTime                @default(now())
     updatedAt          DateTime                @onCreate(now()) @onUpdate(now())
 
     @@unique([workspaceId, sku])
+    @@unique([workspaceId, slug])
+    @@index([workspaceId, isPublished])
     @@index([workspaceId])
+  }
+
+  model ProductImage {
+    id          Uuid      @id @onCreate(uuid())
+    productId   Uuid
+    storagePath String
+    altText     String?
+    sortOrder   Int       @default(0)
+    isPrimary   Boolean   @default(false)
+    createdAt   DateTime  @default(now())
+    product     Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+    @@index([productId, sortOrder])
+    @@index([productId], unique: true, where: sql`"isPrimary" = true`, name: "ProductImage_one_primary_per_product")
+  }
+
+  // Deliberately has no Product/ProductImage foreign key so cleanup paths survive their deletion.
+  model ProductImageCleanup {
+    id              Uuid      @id @onCreate(uuid())
+    workspaceId     Uuid
+    productId       Uuid
+    productImageId  Uuid
+    storagePath     String    @unique
+    retryAttempts   Int       @default(0)
+    lastError       String?
+    lastAttemptAt   DateTime?
+    lockedUntil     DateTime?
+    storageDeleted  Boolean   @default(false)
+    createdAt       DateTime  @default(now())
+
+    @@index([workspaceId, productId])
+  }
+
+  model Order {
+    id                    Uuid                @id @onCreate(uuid())
+    workspaceId           Uuid
+    orderNumber           String
+    trackingTokenHash     String
+    checkoutPayloadHash   String
+    customerName          String
+    customerEmail         String
+    customerPhone         String?
+    shippingAddress       String
+    subtotal              Decimal
+    shippingFee           Decimal             @default(0)
+    total                 Decimal
+    status                String              @default("PENDING_PAYMENT")
+    paymentStatus         String              @default("UNPAID")
+    paymentMethod         String?
+    demoPaymentReference  String?
+    reservationExpiresAt  DateTime?
+    workspace             Workspace           @relation(fields: [workspaceId], references: [id])
+    items                 OrderItem[]
+    reservations          OrderReservation[]
+    statusHistory         OrderStatusHistory[]
+    demoPaymentAttempts   DemoPaymentAttempt[]
+    createdAt             DateTime            @default(now())
+    updatedAt             DateTime            @onCreate(now()) @onUpdate(now())
+
+    @@unique([workspaceId, orderNumber])
+    @@unique([workspaceId, trackingTokenHash])
+    @@index([workspaceId, status, createdAt])
+  }
+
+  model OrderItem {
+    id           Uuid     @id @onCreate(uuid())
+    orderId      Uuid
+    productId    Uuid?
+    productName  String
+    productSku   String
+    productSlug  String
+    quantity     Int
+    unitPrice    Decimal
+    lineTotal    Decimal
+    order        Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+    product      Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+    @@index([orderId])
+  }
+
+  model OrderStatusHistory {
+    id          Uuid     @id @onCreate(uuid())
+    orderId     Uuid
+    fromStatus  String?
+    toStatus    String
+    note        String?
+    actorUserId Uuid?
+    order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+    createdAt   DateTime @default(now())
+
+    @@index([orderId, createdAt])
+  }
+
+  model OrderReservation {
+    id          Uuid      @id @onCreate(uuid())
+    workspaceId Uuid
+    orderId     Uuid
+    productId   Uuid?
+    quantity    Int
+    expiresAt   DateTime
+    releasedAt  DateTime?
+    workspace   Workspace @relation(fields: [workspaceId], references: [id])
+    order       Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+    product     Product?  @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+    @@unique([orderId, productId])
+    @@index([workspaceId, productId, expiresAt])
+  }
+
+  model DemoPaymentAttempt {
+    id                    Uuid      @id @onCreate(uuid())
+    workspaceId           Uuid
+    orderId               Uuid
+    idempotencyKeyHash    String
+    payloadHash           String
+    paymentMethod         String
+    demoStatus            String
+    transactionReference  String
+    workspace             Workspace @relation(fields: [workspaceId], references: [id])
+    order                 Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+    createdAt             DateTime  @default(now())
+
+    @@unique([workspaceId, idempotencyKeyHash])
+    @@index([orderId, createdAt])
   }
 
   model Warehouse {
