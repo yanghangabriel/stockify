@@ -37,6 +37,8 @@ export const supabaseConfigError = !url || !anonKey
       : "";
 
 export const supabaseConfigured = !supabaseConfigError;
+const rawApiBase = import.meta.env.VITE_API_BASE_URL?.trim();
+export const isStaticAdminDemo = import.meta.env.VITE_DEMO_STATIC === "true" && !supabaseConfigured && !rawApiBase;
 export const supabase = supabaseConfigured ? createClient(url!, anonKey!, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
 }) : null;

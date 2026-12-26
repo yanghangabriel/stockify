@@ -1,4 +1,5 @@
-import { getActiveWorkspaceId, supabase } from "../auth/supabase";
+import { getActiveWorkspaceId, isStaticAdminDemo, supabase } from "../auth/supabase";
+import { handleStaticAdminRequest } from "./staticAdminDemo";
 
 export interface Product {
   id: string;
@@ -163,6 +164,7 @@ const apiBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim().replace(/\/$/, "") 
 // Sends a request and returns result.data. Any failure becomes an Error whose
 // message is safe to show to the user.
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  if (isStaticAdminDemo) return handleStaticAdminRequest<T>(url, init);
   let response: Response;
   const headers = new Headers(init?.headers);
   if (supabase) {

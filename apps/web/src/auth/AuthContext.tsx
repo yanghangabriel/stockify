@@ -1,13 +1,21 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Session, User } from "@supabase/supabase-js";
-import { supabase, supabaseConfigured } from "./supabase";
+import { isStaticAdminDemo, supabase, supabaseConfigured } from "./supabase";
 
 type AuthContextValue = { session: Session | null; user: User | null; loading: boolean; recovery: boolean; signOut: () => Promise<void> };
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+const DEMO_USER = {
+  id: "demo-user",
+  email: "demo.admin@stockify.test",
+  user_metadata: { full_name: "NovaStore Demo Admin" },
+} as unknown as User;
+
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [session, setSession] = useState<Session | null>(null);
-  const [loading, setLoading] = useState(supabaseConfigured);
+  const [session, setSession] = useState<Session | null>(() => (
+    isStaticAdminDemo ? ({ user: DEMO_USER } as Session) : null
+  ));
+  const [loading, setLoading] = useState(supabaseConfigured && !isStaticAdminDemo);
   const [recovery, setRecovery] = useState(false);
   useEffect(() => {
     if (!supabase) return;
@@ -29,7 +37,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
   const value = useMemo<AuthContextValue>(() => ({
     session, user: session?.user ?? null, loading, recovery,
-    signOut: async () => { if (supabase) { const { error } = await supabase.auth.signOut(); if (error) throw error; } },
+    signOut: async () => {
+      if (isStaticAdminDemo) return;
+      if (supabase) { const { error } = await supabase.auth.signOut(); if (error) throw error; }
+    },
   }), [session, loading, recovery]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

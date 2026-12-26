@@ -1,4 +1,4 @@
-name: Deploy Stockify Storefront to GitHub Pages
+name: Deploy Stockify Storefront & Admin to GitHub Pages
 
 on:
   push:
@@ -39,13 +39,28 @@ jobs:
           VITE_DEMO_STATIC: "true"
         run: npm run build --workspace=storefront
 
-      - name: Add SPA 404 fallback
-        run: cp apps/storefront/dist/index.html apps/storefront/dist/404.html
+      - name: Build admin dashboard for GitHub Pages
+        env:
+          VITE_BASE_PATH: /stockify/admin/
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+          VITE_STOREFRONT_BASE_URL: https://yanghangabriel.github.io/stockify
+          VITE_DEMO_STATIC: "true"
+        run: npm run build --workspace=web
+
+      - name: Assemble combined Pages artifact
+        run: |
+          rm -rf pages-dist
+          mkdir -p pages-dist/admin
+          cp -r apps/storefront/dist/. pages-dist/
+          cp -r apps/web/dist/. pages-dist/admin/
+          cp pages-dist/index.html pages-dist/404.html
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: apps/storefront/dist
+          path: pages-dist
 
   deploy:
     environment:

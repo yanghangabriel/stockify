@@ -3,15 +3,26 @@ import { acceptWorkspaceInvitation } from "../services/productService";
 import { AuthProvider, useAuth } from "./AuthContext";
 import { AuthenticationPage, type AuthMode } from "./AuthScreens";
 import { WorkspaceProvider, WorkspaceSetup, useWorkspace } from "./WorkspaceContext";
-import { supabaseConfigured } from "./supabase";
+import { isStaticAdminDemo, supabaseConfigured } from "./supabase";
+
+const basePath = (import.meta.env.BASE_URL || "/").replace(/\/$/, "");
+
+function relativePath(): string {
+  const path = window.location.pathname;
+  return basePath && path.startsWith(basePath) ? (path.slice(basePath.length) || "/") : path;
+}
 
 function modeFromPath(): AuthMode {
-  if (window.location.pathname === "/register") return "register";
-  if (window.location.pathname === "/forgot-password") return "forgot";
-  if (window.location.pathname === "/reset-password") return "reset";
+  const p = relativePath();
+  if (p === "/register") return "register";
+  if (p === "/forgot-password") return "forgot";
+  if (p === "/reset-password") return "reset";
   return "login";
 }
-function authPath(mode: AuthMode) { return mode === "login" ? "/login" : mode === "register" ? "/register" : mode === "forgot" ? "/forgot-password" : "/reset-password"; }
+function authPath(mode: AuthMode) {
+  const sub = mode === "login" ? "/login" : mode === "register" ? "/register" : mode === "forgot" ? "/forgot-password" : "/reset-password";
+  return `${basePath}${sub}`;
+}
 
 function WorkspaceReady({ children }: { children: ReactNode }) {
   const { session } = useAuth();
@@ -46,7 +57,7 @@ function AuthContent({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
   if (loading) return <main className="auth-screen"><section className="auth-card">Restoring your session…</section></main>;
-  if (!supabaseConfigured || !session) return <AuthenticationPage initialMode={mode} onModeChange={changeMode} />;
+  if (!isStaticAdminDemo && (!supabaseConfigured || !session)) return <AuthenticationPage initialMode={mode} onModeChange={changeMode} />;
   if (recovery || mode === "reset") return <AuthenticationPage initialMode="reset" onModeChange={changeMode} />;
   return <WorkspaceProvider><WorkspaceReady>{children}</WorkspaceReady></WorkspaceProvider>;
 }
