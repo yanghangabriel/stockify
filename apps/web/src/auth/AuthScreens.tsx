@@ -1,3 +1,4 @@
+import { Layers } from "lucide-react";
 import { useState, type FormEvent, type ChangeEvent } from "react";
 import { supabase, supabaseConfigured, supabaseConfigError } from "./supabase";
 import { useAuth } from "./AuthContext";
@@ -53,7 +54,7 @@ export function AuthenticationPage({ initialMode = "login", onModeChange }: { in
     reset: ["Choose a new password", "Set a new password for your account."],
   };
   return <main className="auth-screen"><section className="auth-card">
-    <div className="auth-brand"><span className="brand-icon">S</span><span>STOCKIFY</span></div>
+    <div className="auth-brand"><span className="brand-icon"><Layers size={22} /></span><span>Stockify</span></div>
     <p className="eyebrow">INVENTORY MANAGEMENT</p><h1>{titles[mode][0]}</h1><p className="auth-subtitle">{titles[mode][1]}</p>
     {!supabaseConfigured && <div className="auth-notice">{supabaseConfigError}</div>}
     <form className="auth-form" onSubmit={submit}>

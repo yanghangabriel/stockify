@@ -144,6 +144,15 @@ export function createStorefrontRouter(options: RouterOptions = {}) {
       if (categoryValue !== undefined && (typeof categoryValue !== "string" || !UUID.test(categoryValue))) {
         fail(res, 400, "Category ID is invalid"); return;
       }
+      const { minPrice, maxPrice } = req.query;
+      for (const price of [minPrice, maxPrice]) {
+        if (price !== undefined && (typeof price !== "string" || !/^\d{1,8}(?:\.\d{1,2})?$/.test(price))) {
+          fail(res, 400, "Invalid price filter"); return;
+        }
+      }
+      if (Number(minPrice) > Number(maxPrice)) {
+        fail(res, 400, "Minimum price exceeds maximum price"); return;
+      }
       const sortValue = req.query.sort ?? "newest";
       if (typeof sortValue !== "string" || !SORTS.includes(sortValue as Sort)) {
         fail(res, 400, "Sort must be name, price_asc, price_desc, or newest"); return;
@@ -156,6 +165,9 @@ export function createStorefrontRouter(options: RouterOptions = {}) {
       ));
       if (search) filtered = filtered.where((product) => or(product.name.ilike(`%${search}%`), product.sku.ilike(`%${search}%`)));
       if (typeof categoryValue === "string") filtered = filtered.where((product) => product.categoryId.eq(categoryValue));
+
+      if (typeof minPrice === "string") filtered = filtered.where((product) => product.price.gte(minPrice));
+      if (typeof maxPrice === "string") filtered = filtered.where((product) => product.price.lte(maxPrice));
 
       const total = await filtered.aggregate((aggregate) => ({ total: aggregate.count() }));
       let ordered = filtered;

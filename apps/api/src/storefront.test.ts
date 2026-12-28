@@ -60,6 +60,8 @@ function harness() {
   const fieldProxy = () => new Proxy({}, { get: (_target, key) => ({
     eq: (value: unknown) => ({ op: "eq", key: String(key), value }),
     in: (value: unknown[]) => ({ op: "in", key: String(key), value }),
+    gte: (value: string) => ({ op: "gte", key: String(key), value }),
+    lte: (value: string) => ({ op: "lte", key: String(key), value }),
     ilike: (value: string) => ({ op: "ilike", key: String(key), value }),
     isNull: () => ({ op: "isNull", key: String(key) }),
     asc: () => ({ key: String(key), direction: "asc" }),
@@ -68,6 +70,8 @@ function harness() {
   const expressionMatches = (row: Record<string, unknown>, expression: any): boolean => {
     if (expression?.kind === "and") return expression.exprs.every((item: any) => expressionMatches(row, item));
     if (expression?.kind === "or") return expression.exprs.some((item: any) => expressionMatches(row, item));
+    if (expression?.op === "gte") return Number(row[expression.key]) >= Number(expression.value);
+    if (expression?.op === "lte") return Number(row[expression.key]) <= Number(expression.value);
     if (expression?.op === "eq") return row[expression.key] === expression.value;
     if (expression?.op === "in") return expression.value.includes(row[expression.key]);
     if (expression?.op === "isNull") return row[expression.key] === null || row[expression.key] === undefined;
@@ -189,6 +193,12 @@ describe("public storefront API", () => {
     assert.equal(result.data[0].primaryImage.altText, "Front");
     const byCategory = await (await fetch(`${baseUrl}/store-one/products?categoryId=${C1}&sort=name`)).json() as any;
     assert.deepEqual(byCategory.data.map((item: any) => item.slug), ["green-bag", "red-shirt"]);
+    const range = await (await fetch(`${baseUrl}/store-one/products?minPrice=25&maxPrice=30&limit=1&sort=price_asc`)).json() as any;
+    assert.equal(range.pagination.total, 2);
+    assert.equal(range.data[0].slug, "green-bag");
+    for (const query of ["minPrice=-1", "maxPrice=abc", "minPrice=20&maxPrice=15"]) {
+      assert.equal((await fetch(`${baseUrl}/store-one/products?${query}`)).status, 400);
+    }
     const byPrice = await (await fetch(`${baseUrl}/store-one/products?sort=price_asc`)).json() as any;
     assert.equal(byPrice.data[0].slug, "red-shirt");
     const pageTwo = await (await fetch(`${baseUrl}/store-one/products?limit=1&page=2&sort=name`)).json() as any;

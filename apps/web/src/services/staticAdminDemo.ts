@@ -127,6 +127,21 @@ function buildInventoryRows(): InventoryRow[] {
   return rows;
 }
 
+// Demo buckets only. The latest seven days sum to the last weekly bucket.
+function sampleTrends(range: AnalyticsRange): DashboardAnalytics["trends"] {
+  const series = {
+    "7d": [[2, 0], [0, 1], [4, 0], [1, 2], [3, 1], [0, 0], [2, 0]],
+    "30d": [[24, 4], [18, 6, 1], [21, 3], [12, 4]],
+    "3m": [[41, 28], [55, 40, -2], [75, 17, 1]],
+    "12m": [[18, 9], [32, 21], [27, 30], [16, 12], [21, 14], [38, 25], [19, 12], [23, 20], [34, 32], [41, 28], [55, 40, -2], [75, 17, 1]],
+  }[range];
+  return series.map(([stockIn, stockOut, adjustment = 0], index) => ({
+    key: `${range}-${index}`,
+    label: `${range === "7d" ? "Day" : range === "30d" ? "Wk" : "Mo"} ${index + 1}`,
+    stockIn, stockOut, adjustment, netChange: stockIn - stockOut + adjustment,
+  }));
+}
+
 function buildAnalytics(range: AnalyticsRange): DashboardAnalytics {
   const inventory = buildInventoryRows();
   const totalStockQuantity = inventory.reduce((sum, r) => sum + r.quantity, 0);
@@ -162,12 +177,7 @@ function buildAnalytics(range: AnalyticsRange): DashboardAnalytics {
       totalWarehouses: demoWarehouses.length,
       itemBasis: "Per warehouse SKU",
     },
-    trends: [
-      { key: "w1", label: "Wk 1", stockIn: 24, stockOut: 4, adjustment: 0, netChange: 20 },
-      { key: "w2", label: "Wk 2", stockIn: 18, stockOut: 6, adjustment: 1, netChange: 13 },
-      { key: "w3", label: "Wk 3", stockIn: 21, stockOut: 3, adjustment: 0, netChange: 18 },
-      { key: "w4", label: "Wk 4", stockIn: 12, stockOut: 4, adjustment: 0, netChange: 8 },
-    ],
+    trends: sampleTrends(range),
     distributions: {
       byCategory: demoCategories.map((c) => ({
         label: c.name,

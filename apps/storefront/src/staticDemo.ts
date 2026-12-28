@@ -155,6 +155,8 @@ export function staticGetProducts(
   const limit = Math.max(1, Math.min(100, Number(params.get("limit") || 12)));
 
   let list = DEMO_PRODUCTS.filter((product) => {
+    if (params.has("minPrice") && Number(product.price) < Number(params.get("minPrice"))) return false;
+    if (params.has("maxPrice") && Number(product.price) > Number(params.get("maxPrice"))) return false;
     if (categoryId && product.category?.id !== categoryId) return false;
     if (search && !product.name.toLowerCase().includes(search) && !product.sku.toLowerCase().includes(search)) return false;
     return true;

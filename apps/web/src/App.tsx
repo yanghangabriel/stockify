@@ -1,5 +1,7 @@
+import { AdminDialog } from "./AdminDialog";
 
 import { useEffect, useRef, useState } from "react";
+import { isStaticAdminDemo } from "./auth/supabase";
 import { AuthBoundary } from "./auth/AuthBoundary";
 import { useAuth } from "./auth/AuthContext";
 import { ProfilePage } from "./auth/AuthScreens";
@@ -12,6 +14,12 @@ import { CustomerOrdersPage } from "./auth/CustomerOrdersPage";
 import { useWorkspace } from "./auth/WorkspaceContext";
 import { formatDemoCatalogSummary, loadDemoCatalog } from "./services/demoCatalog";
 import "./App.css";
+import "./admin.css";
+import {
+  ArrowLeftRight, Bell, BellRing, Boxes, ChartColumn, ChevronDown, CircleOff, ClipboardList,
+  Clock3, Coins, Layers, LayoutDashboard, LogOut, Menu, Package, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings,
+  ShoppingBag, Store, Tags, TriangleAlert, Truck, UserRound, Users, Warehouse as WarehouseIcon, X, type LucideIcon,
+} from "lucide-react";
 import {
   createProduct,
   createCategory,
@@ -57,6 +65,17 @@ import {
   type PurchaseOrderInput,
   type PurchaseOrderReceiptInput,
 } from "./services/productService";
+
+const sectionIcons: Record<string, LucideIcon> = {
+  Overview: LayoutDashboard, Products: Package, Inventory: Boxes, Warehouses: WarehouseIcon,
+  "Stock Movements": ArrowLeftRight, "Low Stock Alerts": TriangleAlert, Storefront: Store,
+  Categories: Tags, Suppliers: Truck, Orders: ClipboardList, "Customer Orders": ShoppingBag,
+  Reports: ChartColumn, Notifications: Bell, "Audit Logs": Clock3, Team: Users,
+  "Workspace Settings": Settings, "Notification Preferences": BellRing, Profile: UserRound,
+};
+
+const sectionLabel = (name: string) => name === "Orders" ? "Purchase Orders" : name;
+const filterPages = ["Products", "Inventory", "Categories", "Warehouses", "Stock Movements", "Low Stock Alerts", "Suppliers", "Orders"];
 
 function StockifyApplication() {
   const { user, signOut } = useAuth();
@@ -753,6 +772,15 @@ function StockifyApplication() {
     }
   }
 
+  const productStock = new Map<string, { total: number; low: boolean }>();
+  for (const row of inventoryRows) {
+    if (!row.warehouseId) continue;
+    const stock = productStock.get(row.productId) ?? { total: 0, low: false };
+    stock.total += row.quantity;
+    stock.low ||= row.quantity <= row.minStock;
+    productStock.set(row.productId, stock);
+  }
+
   const filteredProducts = products.filter((product) =>
   (categoryFilter === "all" || (categoryFilter === "unassigned" ? !product.categoryId : product.categoryId === categoryFilter)) &&
   `${product.name} ${product.sku} ${categoryLabel(product.categoryId)}`
@@ -764,7 +792,7 @@ function StockifyApplication() {
     const matchesSearch = `${row.productName} ${row.sku} ${row.categoryName} ${row.warehouseName}`.toLowerCase().includes(search.toLowerCase());
     const matchesCategory = categoryFilter === "all" || (categoryFilter === "unassigned" ? row.categoryId === null : row.categoryId === categoryFilter);
     const matchesWarehouse = warehouseFilter === "all" || row.warehouseId === warehouseFilter;
-    const matchesStatus = stockFilter === "all" || (stockFilter === "low" ? row.quantity <= row.minStock : stockFilter === "out" ? row.quantity === 0 : row.quantity > row.minStock);
+    const matchesStatus = stockFilter === "all" || (stockFilter === "low" ? row.quantity > 0 && row.quantity <= row.minStock : stockFilter === "out" ? row.quantity === 0 : row.quantity > row.minStock);
     return matchesSearch && matchesCategory && matchesWarehouse && matchesStatus;
   }).sort((a, b) => inventorySort === "quantity" ? a.quantity - b.quantity
     : inventorySort === "updated" ? new Date(b.updatedAt ?? 0).getTime() - new Date(a.updatedAt ?? 0).getTime()
@@ -781,79 +809,119 @@ function StockifyApplication() {
   const stockHealthTotal = analytics ? analytics.distributions.stockHealth.lowStock + analytics.distributions.stockHealth.healthy + analytics.distributions.stockHealth.outOfStock : 0;
 
   const navigation = [
-    { section: "WORKSPACE", items: ["Overview", "Products", "Inventory", "Warehouses", "Stock Movements", "Low Stock Alerts"] },
-    { section: "STOREFRONT", items: ["Storefront"] },
-    { section: "MANAGEMENT", items: ["Categories", "Suppliers", "Orders", "Customer Orders", "Reports", "Notifications", "Audit Logs"] },
-    { section: "ACCOUNT", items: ["Team", "Workspace Settings", "Notification Preferences", "Profile"] },
+    { section: "Inventory", items: ["Overview", "Products", "Inventory", "Categories", "Warehouses", "Stock Movements", "Low Stock Alerts"] },
+    { section: "Commerce", items: ["Storefront", "Customer Orders", "Orders", "Suppliers"] },
+    { section: "Insights", items: ["Reports", "Notifications", "Audit Logs"] },
+    { section: "Workspace", items: ["Team", "Workspace Settings", "Notification Preferences", "Profile"] },
   ];
+  const [compact, setCompact] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const drawer = useRef<HTMLDialogElement>(null);
+  const searchBox = useRef<HTMLInputElement>(null);
+  const filtersPage = filterPages.includes(active) && !(active === "Orders" && selectedPurchaseOrderId) && !(active === "Suppliers" && selectedSupplierId);
+  useEffect(() => {
+    const focusSearch = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k" && !document.querySelector('[role="dialog"], dialog[open]')) {
+        event.preventDefault();
+        searchBox.current?.focus();
+        searchBox.current?.select();
+      }
+    };
+    window.addEventListener("keydown", focusSearch);
+    return () => window.removeEventListener("keydown", focusSearch);
+  }, []);
+  useEffect(() => {
+    if (drawerOpen) {
+      drawer.current?.showModal();
+      drawer.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest" });
+    } else drawer.current?.close();
+  }, [drawerOpen]);
+  useEffect(() => { window.scrollTo(0, 0); }, [active]);
 
-  return (
-    <div className="app-shell">
-      <aside className="sidebar">
+  function navigateTo(page: string) {
+    setDrawerOpen(false);
+    setSearch("");
+    setInventoryPage(1);
+    setSelectedPurchaseOrderId(null);
+    setSelectedSupplierId(null);
+    setActive(page);
+  }
+
+  const sidebar = <>
         <div className="brand">
-          <div className="brand-icon">S</div>
-          <span>stockify<span className="brand-dot">.</span></span>
+          <div className="brand-icon"><Layers size={22} strokeWidth={2.4} /></div>
+          <span>Stockify</span>
+          <button className="drawer-close" aria-label="Close navigation" onClick={() => setDrawerOpen(false)}><X size={20} /></button>
         </div>
+        <label className="workspace workspace-select" title={activeWorkspace?.name}><span className="workspace-avatar">{(activeWorkspace?.name ?? "S").slice(0, 1).toUpperCase()}</span><span className="workspace-label"><strong>{activeWorkspace?.name}</strong><small>{activeWorkspace?.role} workspace</small></span><select aria-label="Current workspace" value={activeWorkspace?.id ?? ""} onChange={(event) => selectWorkspace(event.target.value)}>{workspaces.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}</select><ChevronDown className="workspace-arrow" size={16} /></label>
 
-        <label className="workspace workspace-select"><span className="workspace-avatar">{(activeWorkspace?.name ?? "S").slice(0, 1).toUpperCase()}</span><span className="workspace-label"><strong>{activeWorkspace?.name}</strong><small>{activeWorkspace?.role} workspace</small></span><select aria-label="Current workspace" value={activeWorkspace?.id ?? ""} onChange={(event) => selectWorkspace(event.target.value)}>{workspaces.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}</select><span className="workspace-arrow">⌄</span></label>
-
-        <nav>
+        <nav aria-label="Workspace navigation">
           {navigation.map((group) => (
             <div className="nav-group" key={group.section}>
               <p className="nav-heading">{group.section}</p>
-              {group.items.map((item) => (
+              {group.items.map((item) => {
+                const Icon = sectionIcons[item];
+                return (
                 <button
                   key={item}
+                  title={sectionLabel(item)}
+                  aria-label={sectionLabel(item)}
                   className={`nav-item ${active === item ? "active" : ""}`}
-                  onClick={() => setActive(item)}
+                  aria-current={active === item ? "page" : undefined}
+                  onClick={() => navigateTo(item)}
                 >
-                  <span className="nav-symbol">
-                    {({ Overview: "◫", Products: "▦", Inventory: "▤", Warehouses: "⇄", "Stock Movements": "↕", "Low Stock Alerts": "!", Storefront: "▣", Categories: "◈", Suppliers: "♙", Orders: "▣", "Customer Orders": "▣", Reports: "▥", Notifications: "♧", "Audit Logs": "≡", Team: "♙", "Workspace Settings": "⚙", "Notification Preferences": "⚙", Profile: "●" } as Record<string, string>)[item]}
-                  </span>
-                  {item}
+                  <Icon size={18} aria-hidden="true" />
+                  <span>{sectionLabel(item)}</span>
                 </button>
-              ))}
+                );
+              })}
             </div>
           ))}
         </nav>
-
         <div className="sidebar-bottom">
-          <button className="nav-item" onClick={() => setActive("Settings")}>
-            <span className="nav-symbol">⚙</span> Settings
+          <button className="nav-item" aria-label="Sign out" title="Sign out" onClick={() => void signOut().catch((error) => showToast("error", error instanceof Error ? error.message : "Sign out failed"))}>
+            <LogOut size={18} /><span>Sign out</span>
           </button>
-          <div className="profile">
-            <div className="profile-avatar">YH</div>
-            <div className="profile-info">
-              <strong>Admin User</strong>
-              <small>Administrator</small>
-            </div>
-            <span>•••</span>
-          </div>
         </div>
-      </aside>
+  </>;
 
+  return (
+    <div className="app-shell">
+      <aside className={compact ? "sidebar desktop-nav compact" : "sidebar desktop-nav"}>{!drawerOpen && sidebar}</aside>
+      <dialog className="mobile-drawer" ref={drawer} aria-label="Navigation" onClose={() => setDrawerOpen(false)}
+        onClick={(event) => { if (event.target === event.currentTarget) setDrawerOpen(false); }}>
+        {drawerOpen && <div className="sidebar">{sidebar}</div>}
+      </dialog>
       <main className="main-area">
         <header className="topbar">
-          <div className="breadcrumb">
-            Workspace <span>/</span> <strong>{active}</strong>
-          </div>
+          <button className="menu-trigger" aria-label="Open navigation" aria-expanded={drawerOpen} onClick={() => setDrawerOpen(true)}><Menu size={22} /></button>
+          <button className="rail-toggle" aria-expanded={!compact} aria-label={compact ? "Expand sidebar" : "Collapse sidebar"}
+            onClick={() => setCompact(!compact)}>{compact ? <PanelLeftOpen size={20} /> : <PanelLeftClose size={20} />}</button>
+          <div className="breadcrumb"><span>Workspace / </span><strong>{sectionLabel(active)}</strong></div>
           <div className="topbar-actions">
-            <div className="search-box">
-              <span>⌕</span>
-              <input
-                placeholder="Search anything..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-              <kbd>⌘ K</kbd>
-            </div>
-            <NotificationCenter onNavigate={(destination) => setActive(destination)} />
-            <button className="top-account" onClick={() => setActive("Profile")} title={user?.email ?? "Profile"}><span className="top-avatar">{String(user?.user_metadata?.full_name ?? user?.email ?? "S").slice(0, 1).toUpperCase()}</span><span>{user?.user_metadata?.full_name || user?.email}</span></button>
-            <button className="secondary-button signout-button" onClick={() => void signOut().catch((error) => showToast("error", error instanceof Error ? error.message : "Sign out failed"))}>Sign out</button>
+            <form className="search-box" role="search" onSubmit={(event) => {
+              event.preventDefault();
+              if (!filtersPage && search.trim()) {
+                setCategoryFilter("all");
+                setActive("Products");
+              }
+              searchBox.current?.blur();
+            }}>
+              <button type="submit" aria-label="Search"><Search size={17} /></button>
+              <input ref={searchBox} type="search" aria-label="Search records"
+                placeholder={filtersPage ? `Search ${sectionLabel(active).toLowerCase()}` : "Search products"}
+                value={search} onChange={(event) => { setSearch(event.target.value); setInventoryPage(1); }} />
+              {!search && <kbd>{navigator.platform.includes("Mac") ? "⌘ K" : "Ctrl K"}</kbd>}
+            </form>
+            <NotificationCenter onNavigate={navigateTo} />
+            <button className="top-account" onClick={() => navigateTo("Profile")} aria-label="Profile" title={user?.email ?? "Profile"}>
+              <span className="top-avatar">{String(user?.user_metadata?.full_name ?? user?.email ?? "S").slice(0, 1).toUpperCase()}</span>
+              <span>{user?.user_metadata?.full_name || user?.email}</span>
+            </button>
           </div>
         </header>
 
-        <div className="dashboard-content">
+        <div className="dashboard-content" data-page={active}>
           {active === "Storefront" ? <StorefrontManagementPage key={activeWorkspace?.id ?? "none"} /> : active === "Customer Orders" ? <CustomerOrdersPage key={activeWorkspace?.id ?? "none"} /> : active === "Profile" ? <ProfilePage /> : active === "Workspace Settings" ? <WorkspaceSettingsPage /> : active === "Team" ? <TeamManagementPage /> : active === "Notification Preferences" ? <NotificationPreferencesPage /> : active === "Audit Logs" ? <AuditLogsPage /> : active === "Notifications" ? <NotificationCenter variant="page" onNavigate={(destination) => setActive(destination)} /> : active === "Categories" ? (
             <section className="panel products-panel">
               <div className="panel-header">
@@ -861,7 +929,7 @@ function StockifyApplication() {
                   <h2>Categories</h2>
                   <p>Organize products into categories</p>
                 </div>
-                <button className="primary-button" onClick={() => openCategoryForm()}>+ Add Category</button>
+                <button className="primary-button" onClick={() => openCategoryForm()}><Plus size={16} /> Add Category</button>
               </div>
               <div className="category-summary">{categories.length} {categories.length === 1 ? "category" : "categories"}</div>
               <div className="table-wrapper">
@@ -874,11 +942,11 @@ function StockifyApplication() {
                       <tr><td colSpan={5}>{categories.length === 0 ? "No categories yet. Add one to organize your products." : "No categories match your search."}</td></tr>
                     ) : categories.filter((category) => `${category.name} ${category.description ?? ""}`.toLowerCase().includes(search.toLowerCase())).map((category) => (
                       <tr key={category.id}>
-                        <td><strong>{category.name}</strong></td>
-                        <td>{category.description || "—"}</td>
-                        <td>{category.productCount} {category.productCount === 1 ? "product" : "products"}</td>
-                        <td>{new Date(category.createdAt).toLocaleDateString()}</td>
-                        <td><div className="row-actions">
+                        <td data-label="Category"><strong>{category.name}</strong></td>
+                        <td data-label="Description">{category.description || "—"}</td>
+                        <td data-label="Products">{category.productCount} {category.productCount === 1 ? "product" : "products"}</td>
+                        <td data-label="Created">{new Date(category.createdAt).toLocaleDateString()}</td>
+                        <td data-label="Actions"><div className="row-actions">
                           <button className="row-button" onClick={() => openCategoryForm(category)}>Edit</button>
                           <button className="row-button danger" onClick={() => { setCategoryDeleteError(""); setCategoryToDelete(category); }}>Delete</button>
                         </div></td>
@@ -893,7 +961,7 @@ function StockifyApplication() {
               <div className="panel-header">
                 <div><h2>Inventory</h2><p>Track stock levels across all warehouses</p></div>
                 <div className="row-actions">
-                  <button className="primary-button" onClick={() => openStockMovement("IN")}>+ Stock In</button>
+                  <button className="primary-button" onClick={() => openStockMovement("IN")}><Plus size={16} /> Stock In</button>
                   <button className="secondary-button" onClick={() => openStockMovement("OUT")}>Stock Out</button>
                   <button className="secondary-button" onClick={() => openStockMovement("ADJUSTMENT")}>Adjust Stock</button>
                 </div>
@@ -905,27 +973,27 @@ function StockifyApplication() {
                 <label>Sort by<select value={inventorySort} onChange={(event) => setInventorySort(event.target.value)}><option value="product">Product name</option><option value="quantity">Lowest quantity</option><option value="updated">Recently updated</option></select></label>
               </div>
               <div className="table-wrapper"><table>
-                <thead><tr><th>PRODUCT</th><th>SKU</th><th>CATEGORY</th><th>WAREHOUSE</th><th>AVAILABLE</th><th>MINIMUM</th><th>STATUS</th><th>UPDATED</th><th>ACTIONS</th></tr></thead>
-                <tbody>{loadingInventory ? <tr><td colSpan={9}>Loading inventory...</td></tr> : inventoryError ? <tr><td colSpan={9}><span className="form-error">{inventoryError}</span> <button className="text-button" onClick={refreshPhase4Data}>Try again</button></td></tr> : visibleInventory.length === 0 ? <tr><td colSpan={9}>No inventory rows match these filters.</td></tr> : visibleInventory.map((row) => (
-                  <tr key={row.id}><td><strong>{row.productName}</strong></td><td>{row.sku}</td><td>{row.categoryName}</td><td>{row.warehouseName}</td><td>{row.quantity}</td><td>{row.minStock}</td><td><span className={`stock-badge ${row.quantity === 0 ? "out" : row.quantity <= row.minStock ? "low" : "healthy"}`}>{row.quantity === 0 ? "Out of stock" : row.quantity <= row.minStock ? "Low stock" : "Healthy"}</span></td><td>{row.updatedAt ? new Date(row.updatedAt).toLocaleDateString() : "Never"}</td><td><div className="row-actions"><button className="row-button" onClick={() => openStockMovement("IN", row)}>In</button><button className="row-button" onClick={() => openStockMovement("OUT", row)}>Out</button><button className="row-button" onClick={() => openStockMovement("ADJUSTMENT", row)}>Adjust</button></div></td></tr>
+                <thead><tr><th>PRODUCT</th><th>CATEGORY</th><th>WAREHOUSE</th><th>AVAILABLE</th><th>MINIMUM</th><th>STATUS</th><th>UPDATED</th><th>ACTIONS</th></tr></thead>
+                <tbody>{loadingInventory ? <tr><td colSpan={8}>Loading inventory...</td></tr> : inventoryError ? <tr><td colSpan={8}><span className="form-error">{inventoryError}</span> <button className="text-button" onClick={refreshPhase4Data}>Try again</button></td></tr> : visibleInventory.length === 0 ? <tr><td colSpan={8}>No inventory rows match these filters.</td></tr> : visibleInventory.map((row) => (
+                  <tr key={row.id}><td data-label="Product"><div><strong>{row.productName}</strong><small>{row.sku}</small></div></td><td data-label="Category">{row.categoryName}</td><td data-label="Warehouse">{row.warehouseName}</td><td data-label="Available">{row.quantity}</td><td data-label="Minimum">{row.minStock}</td><td data-label="Status"><span className={`stock-badge ${row.quantity === 0 ? "out" : row.quantity <= row.minStock ? "low" : "healthy"}`}>{row.quantity === 0 ? "Out of stock" : row.quantity <= row.minStock ? "Low stock" : "Healthy"}</span></td><td data-label="Updated">{row.updatedAt ? new Date(row.updatedAt).toLocaleDateString() : "Never"}</td><td data-label="Actions"><div className="row-actions"><button className="row-button" onClick={() => openStockMovement("IN", row)}>In</button><button className="row-button" onClick={() => openStockMovement("OUT", row)}>Out</button><button className="row-button" onClick={() => openStockMovement("ADJUSTMENT", row)}>Adjust</button></div></td></tr>
                 ))}</tbody>
               </table></div>
               <div className="pagination"><span>{filteredInventory.length} inventory rows · Page {Math.min(inventoryPage, inventoryPageCount)} of {inventoryPageCount}</span><div className="row-actions"><button className="secondary-button" disabled={inventoryPage <= 1} onClick={() => setInventoryPage((page) => Math.max(1, page - 1))}>Previous</button><button className="secondary-button" disabled={inventoryPage >= inventoryPageCount} onClick={() => setInventoryPage((page) => Math.min(inventoryPageCount, page + 1))}>Next</button></div></div>
             </section>
           ) : active === "Warehouses" ? (
             <section className="panel products-panel">
-              <div className="panel-header"><div><h2>Warehouses</h2><p>Manage storage locations and the stock held at each one</p></div><button className="primary-button" onClick={() => openWarehouseForm()}>+ Add Warehouse</button></div>
+              <div className="panel-header"><div><h2>Warehouses</h2><p>Manage storage locations and the stock held at each one</p></div><button className="primary-button" onClick={() => openWarehouseForm()}><Plus size={16} /> Add Warehouse</button></div>
               <div className="table-wrapper"><table><thead><tr><th>WAREHOUSE</th><th>LOCATION</th><th>PRODUCTS</th><th>STOCK HELD</th><th>ACTIONS</th></tr></thead><tbody>
-                {loadingWarehouses ? <tr><td colSpan={5}>Loading warehouses...</td></tr> : warehouseError ? <tr><td colSpan={5}><span className="form-error">{warehouseError}</span> <button className="text-button" onClick={refreshPhase4Data}>Try again</button></td></tr> : warehouses.filter((warehouse) => `${warehouse.name} ${warehouse.location ?? ""}`.toLowerCase().includes(search.toLowerCase())).length === 0 ? <tr><td colSpan={5}>No warehouses found.</td></tr> : warehouses.filter((warehouse) => `${warehouse.name} ${warehouse.location ?? ""}`.toLowerCase().includes(search.toLowerCase())).map((warehouse) => <tr key={warehouse.id}><td><strong>{warehouse.name}</strong></td><td>{warehouse.location || "—"}</td><td>{warehouse.productCount}</td><td>{warehouse.stockHeld} units</td><td><div className="row-actions"><button className="row-button" onClick={() => openWarehouseForm(warehouse)}>Edit</button><button className="row-button danger" onClick={() => { setWarehouseDeleteError(""); setWarehouseToDelete(warehouse); }}>Delete</button></div></td></tr>)}
+                {loadingWarehouses ? <tr><td colSpan={5}>Loading warehouses...</td></tr> : warehouseError ? <tr><td colSpan={5}><span className="form-error">{warehouseError}</span> <button className="text-button" onClick={refreshPhase4Data}>Try again</button></td></tr> : warehouses.filter((warehouse) => `${warehouse.name} ${warehouse.location ?? ""}`.toLowerCase().includes(search.toLowerCase())).length === 0 ? <tr><td colSpan={5}>No warehouses found.</td></tr> : warehouses.filter((warehouse) => `${warehouse.name} ${warehouse.location ?? ""}`.toLowerCase().includes(search.toLowerCase())).map((warehouse) => <tr key={warehouse.id}><td data-label="Warehouse"><strong>{warehouse.name}</strong></td><td data-label="Location">{warehouse.location || "—"}</td><td data-label="Products">{warehouse.productCount}</td><td data-label="Stock held">{warehouse.stockHeld} units</td><td data-label="Actions"><div className="row-actions"><button className="row-button" onClick={() => openWarehouseForm(warehouse)}>Edit</button><button className="row-button danger" onClick={() => { setWarehouseDeleteError(""); setWarehouseToDelete(warehouse); }}>Delete</button></div></td></tr>)}
               </tbody></table></div>
             </section>
           ) : active === "Stock Movements" ? (
             <section className="panel products-panel"><div className="panel-header"><div><h2>Stock Movement History</h2><p>Every stock-in, stock-out and adjustment</p></div><button className="primary-button" onClick={() => openStockMovement("IN")}>+ Record Movement</button></div><div className="table-wrapper"><table><thead><tr><th>DATE</th><th>PRODUCT</th><th>SKU</th><th>TYPE</th><th>CHANGE</th><th>DETAILS</th></tr></thead><tbody>
-              {loadingMovements ? <tr><td colSpan={6}>Loading stock history...</td></tr> : movementError ? <tr><td colSpan={6}><span className="form-error">{movementError}</span> <button className="text-button" onClick={refreshPhase4Data}>Try again</button></td></tr> : movementHistory.filter((movement) => `${movement.productName} ${movement.sku} ${movement.type} ${movement.note ?? ""}`.toLowerCase().includes(search.toLowerCase())).length === 0 ? <tr><td colSpan={6}>No stock movements recorded.</td></tr> : movementHistory.filter((movement) => `${movement.productName} ${movement.sku} ${movement.type} ${movement.note ?? ""}`.toLowerCase().includes(search.toLowerCase())).map((movement) => <tr key={movement.id}><td>{new Date(movement.createdAt).toLocaleString()}</td><td><strong>{movement.productName}</strong></td><td>{movement.sku}</td><td>{movement.type}</td><td className={movement.quantity >= 0 ? "quantity-positive" : "quantity-negative"}>{movement.quantity > 0 ? "+" : ""}{movement.quantity}</td><td className="movement-note">{movement.note || "—"}</td></tr>)}
+              {loadingMovements ? <tr><td colSpan={6}>Loading stock history...</td></tr> : movementError ? <tr><td colSpan={6}><span className="form-error">{movementError}</span> <button className="text-button" onClick={refreshPhase4Data}>Try again</button></td></tr> : movementHistory.filter((movement) => `${movement.productName} ${movement.sku} ${movement.type} ${movement.note ?? ""}`.toLowerCase().includes(search.toLowerCase())).length === 0 ? <tr><td colSpan={6}>No stock movements recorded.</td></tr> : movementHistory.filter((movement) => `${movement.productName} ${movement.sku} ${movement.type} ${movement.note ?? ""}`.toLowerCase().includes(search.toLowerCase())).map((movement) => <tr key={movement.id}><td data-label="Date">{new Date(movement.createdAt).toLocaleString()}</td><td data-label="Product"><strong>{movement.productName}</strong></td><td data-label="SKU">{movement.sku}</td><td data-label="Type">{movement.type}</td><td data-label="Change" className={movement.quantity >= 0 ? "quantity-positive" : "quantity-negative"}>{movement.quantity > 0 ? "+" : ""}{movement.quantity}</td><td data-label="Details" className="movement-note">{movement.note || "—"}</td></tr>)}
             </tbody></table></div></section>
           ) : active === "Low Stock Alerts" ? (
-            <section className="panel products-panel"><div className="panel-header"><div><h2>Low Stock Alerts</h2><p>{lowStockRows.length} product and warehouse combinations at or below minimum</p></div><button className="text-button" onClick={() => setActive("Inventory")}>View inventory →</button></div><div className="table-wrapper"><table><thead><tr><th>PRODUCT</th><th>SKU</th><th>CATEGORY</th><th>WAREHOUSE</th><th>CURRENT</th><th>MINIMUM</th><th>ACTION</th></tr></thead><tbody>
-              {loadingInventory ? <tr><td colSpan={7}>Checking stock levels...</td></tr> : inventoryError ? <tr><td colSpan={7}>{inventoryError}</td></tr> : lowStockRows.filter((row) => `${row.productName} ${row.sku} ${row.warehouseName}`.toLowerCase().includes(search.toLowerCase())).length === 0 ? <tr><td colSpan={7}>No low-stock items. All tracked stock is above its minimum.</td></tr> : lowStockRows.filter((row) => `${row.productName} ${row.sku} ${row.warehouseName}`.toLowerCase().includes(search.toLowerCase())).map((row) => <tr key={row.id}><td><strong>{row.productName}</strong></td><td>{row.sku}</td><td>{row.categoryName}</td><td>{row.warehouseName}</td><td>{row.quantity}</td><td>{row.minStock}</td><td><button className="row-button" onClick={() => openStockMovement("IN", row)}>Receive stock</button></td></tr>)}
+            <section className="panel products-panel"><div className="panel-header"><div><h2>Low Stock Alerts</h2><p>{lowStockRows.length} product and warehouse combinations at or below minimum</p></div><button className="text-button" onClick={() => navigateTo("Inventory")}>View inventory →</button></div><div className="table-wrapper"><table><thead><tr><th>PRODUCT</th><th>CATEGORY</th><th>WAREHOUSE</th><th>CURRENT</th><th>MINIMUM</th><th>ACTION</th></tr></thead><tbody>
+              {loadingInventory ? <tr><td colSpan={6}>Checking stock levels...</td></tr> : inventoryError ? <tr><td colSpan={6}>{inventoryError}</td></tr> : lowStockRows.filter((row) => `${row.productName} ${row.sku} ${row.warehouseName}`.toLowerCase().includes(search.toLowerCase())).length === 0 ? <tr><td colSpan={6}>{search ? "No alerts match your search." : "All tracked stock is above its minimum."}</td></tr> : lowStockRows.filter((row) => `${row.productName} ${row.sku} ${row.warehouseName}`.toLowerCase().includes(search.toLowerCase())).map((row) => <tr key={row.id}><td data-label="Product"><div><strong>{row.productName}</strong><small>{row.sku}</small></div></td><td data-label="Category">{row.categoryName}</td><td data-label="Warehouse">{row.warehouseName}</td><td data-label="Current">{row.quantity}</td><td data-label="Minimum">{row.minStock}</td><td data-label="Actions"><button className="row-button" onClick={() => openStockMovement("IN", row)}>Receive stock</button></td></tr>)}
             </tbody></table></div></section>
           ) : active === "Suppliers" ? (
             selectedSupplierId ? (
@@ -937,15 +1005,15 @@ function StockifyApplication() {
                     <div className="panel supplier-info-card"><h3>Purchasing summary</h3><p><strong>Purchase orders</strong>{supplierDetail.purchaseOrderCount}</p><p><strong>Order value</strong>{formatCurrency(supplierDetail.purchasingValue)}</p><small>Value totals all orders except cancelled orders. Product links are available through order history; products do not have a direct supplier relation in the current schema.</small></div>
                   </div>
                   <div className="panel-header supplier-history-heading"><div><h2>Purchase order history</h2><p>Products and received quantities are available in each order.</p></div></div>
-                  <div className="table-wrapper"><table><thead><tr><th>ORDER</th><th>STATUS</th><th>ITEMS</th><th>VALUE</th><th>CREATED</th><th></th></tr></thead><tbody>
-                    {supplierDetail.purchaseOrders.length === 0 ? <tr><td colSpan={6}>No purchase orders for this supplier.</td></tr> : supplierDetail.purchaseOrders.map((order) => <tr key={order.id}><td><strong>{order.orderNumber}</strong></td><td><span className={`order-status ${order.status.toLowerCase().replaceAll(" ", "-")}`}>{order.status}</span></td><td>{order.items.length}</td><td>{formatCurrency(order.totalValue)}</td><td>{new Date(order.createdAt).toLocaleDateString()}</td><td><button className="row-button" onClick={() => { setSelectedPurchaseOrderId(order.id); setActive("Orders"); }}>View order</button></td></tr>)}
+                  <div className="table-wrapper"><table><thead><tr><th>ORDER</th><th>STATUS</th><th>ITEMS</th><th>VALUE</th><th>CREATED</th><th>Actions</th></tr></thead><tbody>
+                    {supplierDetail.purchaseOrders.length === 0 ? <tr><td colSpan={6}>No purchase orders for this supplier.</td></tr> : supplierDetail.purchaseOrders.map((order) => <tr key={order.id}><td data-label="Order"><strong>{order.orderNumber}</strong></td><td data-label="Status"><span className={`order-status ${order.status.toLowerCase().replaceAll(" ", "-")}`}>{order.status}</span></td><td data-label="Items">{order.items.length}</td><td data-label="Value">{formatCurrency(order.totalValue)}</td><td data-label="Created">{new Date(order.createdAt).toLocaleDateString()}</td><td data-label="Actions"><button className="row-button" onClick={() => { setSelectedPurchaseOrderId(order.id); setActive("Orders"); }}>View order</button></td></tr>)}
                   </tbody></table></div>
                 </>}
               </section>
             ) : <section className="panel products-panel">
-              <div className="panel-header"><div><h2>Suppliers</h2><p>Manage supplier contacts and purchasing history</p></div><button className="primary-button" onClick={() => openSupplierForm()}>+ Add Supplier</button></div>
-              <div className="table-wrapper"><table><thead><tr><th>COMPANY</th><th>CONTACT</th><th>EMAIL</th><th>PHONE</th><th>ORDERS</th><th>PURCHASING VALUE</th><th>ACTIONS</th></tr></thead><tbody>
-                {loadingSuppliers ? <tr><td colSpan={7}>Loading suppliers...</td></tr> : suppliersError ? <tr><td colSpan={7}><span className="form-error">{suppliersError}</span> <button className="text-button" onClick={refreshSuppliers}>Try again</button></td></tr> : suppliers.filter((supplier) => `${supplier.companyName} ${supplier.contactPerson ?? ""} ${supplier.email ?? ""}`.toLowerCase().includes(search.toLowerCase())).length === 0 ? <tr><td colSpan={7}>{suppliers.length ? "No suppliers match your search." : "No suppliers yet. Add a supplier to start purchasing."}</td></tr> : suppliers.filter((supplier) => `${supplier.companyName} ${supplier.contactPerson ?? ""} ${supplier.email ?? ""}`.toLowerCase().includes(search.toLowerCase())).map((supplier) => <tr key={supplier.id}><td><strong>{supplier.companyName}</strong></td><td>{supplier.contactPerson || "—"}</td><td>{supplier.email || "—"}</td><td>{supplier.phone || "—"}</td><td>{supplier.purchaseOrderCount}</td><td>{formatCurrency(supplier.purchasingValue)}</td><td><div className="row-actions"><button className="row-button" onClick={() => setSelectedSupplierId(supplier.id)}>Details</button><button className="row-button" onClick={() => openSupplierForm(supplier)}>Edit</button><button className="row-button danger" onClick={() => { setSupplierDeleteError(""); setSupplierToDelete(supplier); }}>Delete</button></div></td></tr>)}
+              <div className="panel-header"><div><h2>Suppliers</h2><p>Manage supplier contacts and purchasing history</p></div><button className="primary-button" onClick={() => openSupplierForm()}><Plus size={16} /> Add Supplier</button></div>
+              <div className="table-wrapper"><table><thead><tr><th>COMPANY</th><th>CONTACT</th><th>EMAIL</th><th>PHONE</th><th>ORDERS</th><th>PURCHASE VALUE</th><th>ACTIONS</th></tr></thead><tbody>
+                {loadingSuppliers ? <tr><td colSpan={7}>Loading suppliers...</td></tr> : suppliersError ? <tr><td colSpan={7}><span className="form-error">{suppliersError}</span> <button className="text-button" onClick={refreshSuppliers}>Try again</button></td></tr> : suppliers.filter((supplier) => `${supplier.companyName} ${supplier.contactPerson ?? ""} ${supplier.email ?? ""}`.toLowerCase().includes(search.toLowerCase())).length === 0 ? <tr><td colSpan={7}>{suppliers.length ? "No suppliers match your search." : "No suppliers yet. Add a supplier to start purchasing."}</td></tr> : suppliers.filter((supplier) => `${supplier.companyName} ${supplier.contactPerson ?? ""} ${supplier.email ?? ""}`.toLowerCase().includes(search.toLowerCase())).map((supplier) => <tr key={supplier.id}><td data-label="Company"><strong>{supplier.companyName}</strong></td><td data-label="Contact">{supplier.contactPerson || "—"}</td><td data-label="Email">{supplier.email || "—"}</td><td data-label="Phone">{supplier.phone || "—"}</td><td data-label="Orders">{supplier.purchaseOrderCount}</td><td data-label="Purchasing value">{formatCurrency(supplier.purchasingValue)}</td><td data-label="Actions"><div className="row-actions"><button className="row-button" onClick={() => setSelectedSupplierId(supplier.id)}>Details</button><button className="row-button" onClick={() => openSupplierForm(supplier)}>Edit</button><button className="row-button danger" onClick={() => { setSupplierDeleteError(""); setSupplierToDelete(supplier); }}>Delete</button></div></td></tr>)}
               </tbody></table></div>
             </section>
           ) : active === "Orders" ? (
@@ -960,24 +1028,24 @@ function StockifyApplication() {
                   </div></div>
                   <div className="order-summary-grid"><div><span>Supplier</span><strong>{purchaseOrderDetail.supplier?.companyName ?? "—"}</strong></div><div><span>Order total</span><strong>{formatCurrency(purchaseOrderDetail.totalValue)}</strong></div><div><span>Expected delivery</span><strong>{purchaseOrderDetail.expectedDeliveryAt ? new Date(purchaseOrderDetail.expectedDeliveryAt).toLocaleDateString() : "—"}</strong></div><div><span>Notes</span><strong>{purchaseOrderDetail.notes || "—"}</strong></div></div>
                   <div className="table-wrapper"><table><thead><tr><th>PRODUCT</th><th>SKU</th><th>ORDERED</th><th>RECEIVED</th><th>OUTSTANDING</th><th>UNIT COST</th><th>LINE TOTAL</th></tr></thead><tbody>
-                    {purchaseOrderDetail.items.map((item) => <tr key={item.id}><td><strong>{item.productName}</strong></td><td>{item.sku}</td><td>{item.quantity}</td><td>{item.receivedQuantity}</td><td>{item.quantity - item.receivedQuantity}</td><td>{formatCurrency(Number(item.unitCost))}</td><td>{formatCurrency(item.lineTotal)}</td></tr>)}
+                    {purchaseOrderDetail.items.map((item) => <tr key={item.id}><td data-label="Product"><strong>{item.productName}</strong></td><td data-label="SKU">{item.sku}</td><td data-label="Ordered">{item.quantity}</td><td data-label="Received">{item.receivedQuantity}</td><td data-label="Outstanding">{item.quantity - item.receivedQuantity}</td><td data-label="Unit cost">{formatCurrency(Number(item.unitCost))}</td><td data-label="Line total">{formatCurrency(item.lineTotal)}</td></tr>)}
                   </tbody></table></div>
                   <div className="panel-header receipt-history-heading"><div><h2>Receipt history</h2><p>Warehouse and quantities recorded for each delivery</p></div></div>
                   {purchaseOrderDetail.receipts.length === 0 ? <p className="analytics-empty">No deliveries received yet.</p> : purchaseOrderDetail.receipts.map((receipt) => <div className="receipt-card" key={receipt.id}><div><strong>{receipt.warehouseName}</strong><small>{new Date(receipt.createdAt).toLocaleString()} {receipt.reference ? `· Ref ${receipt.reference}` : ""}</small></div><ul>{receipt.items.map((item) => <li key={item.id}>{item.productName}: {item.quantity} received</li>)}</ul>{receipt.notes && <p>{receipt.notes}</p>}</div>)}
                 </>}
               </section>
             ) : <section className="panel products-panel">
-              <div className="panel-header"><div><h2>Purchase Orders</h2><p>Create orders, track approvals and receive deliveries</p></div><button className="primary-button" onClick={openPurchaseOrderForm}>+ Create Purchase Order</button></div>
-              <div className="table-wrapper"><table><thead><tr><th>ORDER</th><th>SUPPLIER</th><th>STATUS</th><th>PRODUCTS</th><th>ORDER VALUE</th><th>EXPECTED DELIVERY</th><th>CREATED</th><th></th></tr></thead><tbody>
-                {loadingPurchaseOrders ? <tr><td colSpan={8}>Loading purchase orders...</td></tr> : purchaseOrdersError ? <tr><td colSpan={8}><span className="form-error">{purchaseOrdersError}</span> <button className="text-button" onClick={refreshPurchaseOrders}>Try again</button></td></tr> : purchaseOrders.filter((order) => `${order.orderNumber} ${order.supplierName} ${order.status}`.toLowerCase().includes(search.toLowerCase())).length === 0 ? <tr><td colSpan={8}>{purchaseOrders.length ? "No orders match your search." : "No purchase orders yet."}</td></tr> : purchaseOrders.filter((order) => `${order.orderNumber} ${order.supplierName} ${order.status}`.toLowerCase().includes(search.toLowerCase())).map((order) => <tr key={order.id}><td><strong>{order.orderNumber}</strong></td><td>{order.supplierName}</td><td><span className={`order-status ${order.status.toLowerCase().replaceAll(" ", "-")}`}>{order.status}</span></td><td>{order.itemCount}</td><td>{formatCurrency(order.totalValue)}</td><td>{order.expectedDeliveryAt ? new Date(order.expectedDeliveryAt).toLocaleDateString() : "—"}</td><td>{new Date(order.createdAt).toLocaleDateString()}</td><td><button className="row-button" onClick={() => setSelectedPurchaseOrderId(order.id)}>Details</button></td></tr>)}
+              <div className="panel-header"><div><h2>Purchase Orders</h2><p>Create orders, track approvals and receive deliveries</p></div><button className="primary-button" onClick={openPurchaseOrderForm}><Plus size={16} /> Create Purchase Order</button></div>
+              <div className="table-wrapper"><table><thead><tr><th>ORDER</th><th>SUPPLIER</th><th>STATUS</th><th>PRODUCTS</th><th>ORDER VALUE</th><th>EXPECTED DELIVERY</th><th>CREATED</th><th>Actions</th></tr></thead><tbody>
+                {loadingPurchaseOrders ? <tr><td colSpan={8}>Loading purchase orders...</td></tr> : purchaseOrdersError ? <tr><td colSpan={8}><span className="form-error">{purchaseOrdersError}</span> <button className="text-button" onClick={refreshPurchaseOrders}>Try again</button></td></tr> : purchaseOrders.filter((order) => `${order.orderNumber} ${order.supplierName} ${order.status}`.toLowerCase().includes(search.toLowerCase())).length === 0 ? <tr><td colSpan={8}>{purchaseOrders.length ? "No orders match your search." : "No purchase orders yet."}</td></tr> : purchaseOrders.filter((order) => `${order.orderNumber} ${order.supplierName} ${order.status}`.toLowerCase().includes(search.toLowerCase())).map((order) => <tr key={order.id}><td data-label="Order"><strong>{order.orderNumber}</strong></td><td data-label="Supplier">{order.supplierName}</td><td data-label="Status"><span className={`order-status ${order.status.toLowerCase().replaceAll(" ", "-")}`}>{order.status}</span></td><td data-label="Products">{order.itemCount}</td><td data-label="Order value">{formatCurrency(order.totalValue)}</td><td data-label="Expected delivery">{order.expectedDeliveryAt ? new Date(order.expectedDeliveryAt).toLocaleDateString() : "—"}</td><td data-label="Created">{new Date(order.createdAt).toLocaleDateString()}</td><td data-label="Actions"><button className="row-button" onClick={() => setSelectedPurchaseOrderId(order.id)}>Details</button></td></tr>)}
               </tbody></table></div>
             </section>
           ) : active === "Products" ? (
   <section className="panel products-panel">
     <div className="panel-header">
       <div>
-        <h2>All Products</h2>
-        <p>Manage and monitor all your products</p>
+        <h2>Products</h2>
+        <p>Total stock across warehouses. Alerts reflect individual locations.</p>
       </div>
       <div className="products-toolbar">
   <label className="category-filter"><span>Category</span><select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)}>
@@ -986,7 +1054,7 @@ function StockifyApplication() {
     {categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
   </select></label>
   <strong>
-    {products.length} {products.length === 1 ? "product" : "products"}
+    {filteredProducts.length} {filteredProducts.length === 1 ? "product" : "products"}
   </strong>
 
   {canManageCatalog && (
@@ -1004,7 +1072,7 @@ function StockifyApplication() {
     className="primary-button"
     onClick={openAddProduct}
   >
-    + Add Product
+    <Plus size={17} /> Add product
   </button>
 </div>
     </div>
@@ -1014,7 +1082,6 @@ function StockifyApplication() {
         <thead>
           <tr>
             <th>PRODUCT</th>
-            <th>SKU</th>
             <th>CATEGORY</th>
             <th>STOCK</th>
             <th>PRICE</th>
@@ -1026,28 +1093,31 @@ function StockifyApplication() {
         <tbody>
           {loadingProducts ? (
             <tr>
-              <td colSpan={7}>Loading products...</td>
+              <td colSpan={6}>Loading products...</td>
             </tr>
           ) : productsError ? (
             <tr>
-              <td colSpan={7}>{productsError}</td>
+              <td colSpan={6}>{productsError}</td>
             </tr>
           ) : filteredProducts.length === 0 ? (
             <tr>
-              <td colSpan={7}>No products found.</td>
+              <td colSpan={6}>No products found.</td>
             </tr>
           ) : (
-            filteredProducts.map((product) => (
+            filteredProducts.map((product) => {
+              const stock = productStock.get(product.id);
+              const status = loadingInventory ? "Loading…" : inventoryError ? "Unavailable" : !stock ? "Not recorded"
+                : stock.total === 0 ? "Out of stock" : stock.low ? "Low at location" : "Healthy";
+              return (
               <tr key={product.id}>
-                <td><strong>{product.name}</strong></td>
-                <td>{product.sku}</td>
-                <td>{categoryLabel(product.categoryId)}</td>
-                <td>Not recorded</td>
-                <td>RM {Number(product.price).toFixed(2)}</td>
-                <td>
-                  <span className="product-status">Not recorded</span>
+                <td data-label="Product"><div><strong>{product.name}</strong><small>{product.sku}</small></div></td>
+                <td data-label="Category">{categoryLabel(product.categoryId)}</td>
+                <td data-label="Stock">{loadingInventory || inventoryError ? "—" : stock?.total.toLocaleString() ?? "—"}</td>
+                <td data-label="Price">RM {Number(product.price).toFixed(2)}</td>
+                <td data-label="Status">
+                  <span className={`stock-badge ${status === "Out of stock" ? "out" : status === "Low at location" ? "low" : status === "Healthy" ? "healthy" : ""}`}>{status}</span>
                 </td>
-                <td>
+                <td data-label="Actions">
                   <div className="row-actions">
                     <button
                       type="button"
@@ -1068,41 +1138,61 @@ function StockifyApplication() {
                   </div>
                 </td>
               </tr>
-            ))
+              );
+            })
           )}
         </tbody>
       </table>
     </div>
+  </section>
+) : active === "Reports" ? (
+  <section className="panel products-panel">
+    <div className="panel-header">
+      <div><h2>Stock movement report</h2><p>Warehouse totals by period, in units. Net change includes adjustments.</p></div>
+      <select aria-label="Report period" value={period} onChange={(event) => handlePeriodChange(event.target.value as AnalyticsRange)}>
+        <option value="7d">7 days</option><option value="30d">30 days</option>
+        <option value="3m">3 months</option><option value="12m">12 months</option>
+      </select>
+    </div>
+    {loadingAnalytics || loadingTrends ? <div className="chart-skeleton" /> : analyticsError || trendError ?
+      <p role="alert">{analyticsError || trendError}</p> : !trendData.length ? <p>No data for this period.</p> : <>
+      <TrendChart points={trendData} />
+      <div className="table-wrapper report-table"><table>
+        <thead><tr><th>Period</th><th>In</th><th>Out</th><th title="Adjustments">Adj.</th><th>Net</th></tr></thead>
+        <tbody>{trendData.map((row) => <tr key={row.key}><td>{row.label}</td><td>{row.stockIn}</td><td>{row.stockOut}</td><td>{row.adjustment}</td><td>{row.netChange}</td></tr>)}</tbody>
+        <tfoot><tr><th>Total</th>{(["stockIn", "stockOut", "adjustment", "netChange"] as const).map((key) =>
+          <td key={key}>{trendData.reduce((sum, row) => sum + row[key], 0).toLocaleString()}</td>)}</tr></tfoot>
+      </table></div>
+    </>}
   </section>
 ) : active === "Overview" ? (
 <>
 
           <section className="page-heading">
             <div>
-              <p className="eyebrow">{new Date().toLocaleDateString("en-MY", { weekday: "long", year: "numeric", month: "long", day: "numeric" }).toUpperCase()}</p>
-              <h1>Good afternoon, Admin <span>✦</span></h1>
-              <p className="subtitle">Here's what's happening with your inventory today.</p>
+              <h1>Inventory overview</h1>
+              <p className="subtitle">{new Date().toLocaleDateString("en-MY", { weekday: "long", year: "numeric", month: "long", day: "numeric" })}</p>
             </div>
             <button
               className="primary-button"
               onClick={() => {
-                setActive("Products");
+                navigateTo("Products");
                 openAddProduct();
               }}
             >
-              + Add Product
+              <Plus size={17} /> Add product
             </button>
           </section>
 
           {analyticsError && <div className="analytics-error" role="alert">{analyticsError}<button className="text-button" onClick={() => setAnalyticsRefresh((value) => value + 1)}>Retry</button></div>}
-          <section className="kpi-grid analytics-kpis">
+          <section className="kpi-grid analytics-kpis" aria-label="Inventory totals">
             {loadingAnalytics || !analytics ? <>{Array.from({ length: 6 }, (_, index) => <div className="panel kpi-card kpi-skeleton" key={index}><span /><strong /><small /></div>)}</> : <>
-              <Kpi title="Total Products" value={analytics.kpis.totalProducts.toLocaleString()} change="In catalog" icon="▦" />
-              <Kpi title="Total Stock Quantity" value={analytics.kpis.totalStockQuantity.toLocaleString()} change="Across warehouses" icon="▤" />
-              <Kpi title="Total Inventory Value" value={formatCurrency(analytics.kpis.totalInventoryValue)} change={analytics.kpis.unvaluedStockQuantity ? `${analytics.kpis.unvaluedStockQuantity.toLocaleString()} units without cost price` : "Using saved product cost"} icon="◈" />
-              <Kpi title="Low Stock Items" value={analytics.kpis.lowStockItems.toLocaleString()} change="At or below minimum" icon="⚠" warning />
-              <Kpi title="Out of Stock Items" value={analytics.kpis.outOfStockItems.toLocaleString()} change="By product and warehouse" icon="⦸" warning />
-              <Kpi title="Total Warehouses" value={analytics.kpis.totalWarehouses.toLocaleString()} change="Active locations" icon="▤" />
+              <Kpi title="Products" value={analytics.kpis.totalProducts.toLocaleString()} change="In catalog" icon={Package} />
+              <Kpi title="Units on hand" value={analytics.kpis.totalStockQuantity.toLocaleString()} change="Across warehouses" icon={Boxes} />
+              <Kpi title="Inventory value" value={formatCurrency(analytics.kpis.totalInventoryValue)} change={analytics.kpis.unvaluedStockQuantity ? `${analytics.kpis.unvaluedStockQuantity.toLocaleString()} units without cost price` : "Using saved product cost"} icon={Coins} />
+              <Kpi title="Low stock" value={analytics.kpis.lowStockItems.toLocaleString()} change="In stock at or below minimum" icon={TriangleAlert} warning />
+              <Kpi title="Out of stock" value={analytics.kpis.outOfStockItems.toLocaleString()} change="By product and warehouse" icon={CircleOff} warning />
+              <Kpi title="Warehouses" value={analytics.kpis.totalWarehouses.toLocaleString()} change="Active locations" icon={WarehouseIcon} />
             </>}
           </section>
 
@@ -1110,10 +1200,10 @@ function StockifyApplication() {
             <div className="panel chart-panel">
               <div className="panel-header">
                 <div>
-                  <h2>Inventory Overview</h2>
-                  <p>Actual stock received, removed, and net movement</p>
+                  <h2>Stock movement</h2>
+                  <p>Units received and issued over time</p>
                 </div>
-                <select value={period} onChange={(e) => handlePeriodChange(e.target.value as AnalyticsRange)}>
+                <select aria-label="Chart period" value={period} onChange={(e) => handlePeriodChange(e.target.value as AnalyticsRange)}>
                   <option value="7d">7 days</option>
                   <option value="30d">30 days</option>
                   <option value="3m">3 months</option>
@@ -1123,7 +1213,7 @@ function StockifyApplication() {
 
               <div className="chart-summary">
                 <strong>{analytics ? `${trendData.reduce((sum, point) => sum + point.netChange, 0) > 0 ? "+" : ""}${trendData.reduce((sum, point) => sum + point.netChange, 0).toLocaleString()} units` : "—"}</strong>
-                <span>Net stock movement <small>for selected period</small></span>
+                <span>Net change</span>
               </div>
 
               {loadingAnalytics || loadingTrends ? <div className="chart-skeleton" /> : trendError ? <div className="empty-chart">{trendError} <button className="text-button" onClick={() => handlePeriodChange(period)}>Retry</button></div> : analyticsError ? <div className="empty-chart">Analytics could not be loaded.</div> : trendData.some((point) => point.stockIn || point.stockOut || point.adjustment) ? <TrendChart points={trendData} /> : <div className="empty-chart">No stock movements in this period.</div>}
@@ -1132,23 +1222,24 @@ function StockifyApplication() {
             <div className="panel alerts-panel">
               <div className="panel-header">
                 <div>
-                  <h2>Low Stock Alerts</h2>
-                  <p>Items at or below their minimum level</p>
+                  <h2>Stock alerts</h2>
+                  <p>Available units / minimum stock</p>
                 </div>
-                <span className="alert-count">{analytics?.kpis.lowStockItems ?? "—"}</span>
+                <span className="alert-count">{analytics?.lowStockAlerts.length ?? "—"}</span>
               </div>
 
               {(analytics?.lowStockAlerts ?? []).slice(0, 5).map((item) => (
-                <button className="analytics-alert" key={`${item.productId}-${item.warehouseId ?? "none"}`} onClick={() => { setActive("Inventory"); setSearch(item.productName); setCategoryFilter("all"); setWarehouseFilter(item.warehouseId ?? "all"); setInventoryPage(1); }}>
-                  <div className="product-placeholder">▦</div>
+                <button className="analytics-alert" key={`${item.productId}-${item.warehouseId ?? "none"}`} onClick={() => { setActive("Inventory"); setSearch(item.productName); setStockFilter("all"); setCategoryFilter("all"); setWarehouseFilter(item.warehouseId ?? "all"); setInventoryPage(1); }}>
+                  <div className="product-placeholder"><Package size={17} /></div>
                   <div className="alert-details">
                     <strong>{item.productName}</strong>
-                    <small>{item.sku} · {item.quantity} / {item.minStock} · {item.warehouseName}</small>
+                    <small>{item.warehouseName || item.sku}</small>
                   </div>
+                  <span className={item.quantity ? "stock-badge low" : "stock-badge out"} title={`Minimum: ${item.minStock}`}>{item.quantity} / {item.minStock}</span>
                 </button>
               ))}
               {!loadingAnalytics && !analyticsError && analytics?.lowStockAlerts.length === 0 && <p className="analytics-empty">No low-stock products.</p>}
-              <button className="text-button" onClick={() => setActive("Low Stock Alerts")}>
+              <button className="text-button" onClick={() => navigateTo("Low Stock Alerts")}>
                 View all alerts →
               </button>
             </div>
@@ -1172,7 +1263,7 @@ function StockifyApplication() {
                   <h2>Recent Stock Movements</h2>
                   <p>Latest inventory transactions</p>
                 </div>
-                <button className="text-button" onClick={() => setActive("Stock Movements")}>View all →</button>
+                <button className="text-button" onClick={() => navigateTo("Stock Movements")}>View all →</button>
               </div>
               {loadingAnalytics ? <div className="list-skeleton" /> : analyticsError ? <p className="analytics-empty">Stock movements unavailable.</p> : dashboardMovements.map((movement) => (
                 <div className="movement-item" key={movement.rowKey}>
@@ -1210,7 +1301,7 @@ function StockifyApplication() {
                 <h2>Recent Products</h2>
                 <p>Manage and monitor your inventory</p>
               </div>
-              <button className="text-button" onClick={() => setActive("Products")}>View all products →</button>
+              <button className="text-button" onClick={() => navigateTo("Products")}>View all products →</button>
             </div>
             <div className="table-wrapper">
               <table>
@@ -1220,10 +1311,10 @@ function StockifyApplication() {
                     <th>STOCK</th><th>ADDED</th>
                   </tr>
                 </thead>
-                
+
                 <tbody>
-                  {loadingAnalytics ? <tr><td colSpan={5}>Loading recent products...</td></tr> : analyticsError ? <tr><td colSpan={5}>{analyticsError}</td></tr> : (analytics?.recentProducts ?? []).filter((product) => `${product.name} ${product.sku} ${product.categoryName}`.toLowerCase().includes(search.toLowerCase())).length === 0 ? <tr><td colSpan={5}>No recent products found.</td></tr> : (analytics?.recentProducts ?? []).filter((product) => `${product.name} ${product.sku} ${product.categoryName}`.toLowerCase().includes(search.toLowerCase())).map((product) => (
-                    <tr key={product.id}><td><strong>{product.name}</strong></td><td>{product.sku}</td><td>{product.categoryName}</td><td>{product.stockQuantity.toLocaleString()}</td><td>{new Date(product.createdAt).toLocaleDateString()}</td></tr>
+                  {loadingAnalytics ? <tr><td colSpan={5}>Loading recent products...</td></tr> : analyticsError ? <tr><td colSpan={5}>{analyticsError}</td></tr> : (analytics?.recentProducts ?? []).length === 0 ? <tr><td colSpan={5}>No recent products found.</td></tr> : (analytics?.recentProducts ?? []).map((product) => (
+                    <tr key={product.id}><td data-label="Product"><strong>{product.name}</strong></td><td data-label="SKU">{product.sku}</td><td data-label="Category">{product.categoryName}</td><td data-label="Stock">{product.stockQuantity.toLocaleString()}</td><td data-label="Added">{new Date(product.createdAt).toLocaleDateString()}</td></tr>
                   ))}
                 </tbody>
 
@@ -1231,7 +1322,6 @@ function StockifyApplication() {
             </div>
           </section>
 
-          <footer>© 2026 Stockify. Built for smarter inventory management.</footer>
           </>
 ) : (
   <section className="panel products-panel">
@@ -1243,15 +1333,7 @@ function StockifyApplication() {
       </main>
 
       {showProductForm && (
-        <div className="modal-overlay" onClick={closeProductForm}>
-          <div
-            className="modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="product-form-title"
-            onClick={(e) => e.stopPropagation()}
-            onKeyDown={(e) => { if (e.key === "Escape") closeProductForm(); }}
-          >
+        <AdminDialog titleId="product-form-title" onDismiss={closeProductForm}>
             <div className="modal-header">
               <div>
                 <h2 id="product-form-title">
@@ -1270,7 +1352,7 @@ function StockifyApplication() {
                 onClick={closeProductForm}
                 disabled={savingProduct}
               >
-                ✕
+                <X size={18} />
               </button>
             </div>
 
@@ -1279,7 +1361,7 @@ function StockifyApplication() {
                 <label className="form-field">
                   <span>SKU *</span>
                   <input
-                    autoFocus
+
                     value={newProduct.sku}
                     onChange={(e) => updateNewProduct("sku", e.target.value)}
                     placeholder="e.g. STK-007"
@@ -1358,9 +1440,9 @@ function StockifyApplication() {
                 </label>
               </div>
 
+              <div className="modal-actions">
               {formError && <p className="form-error" role="alert">{formError}</p>}
 
-              <div className="modal-actions">
                 <button
                   type="button"
                   className="secondary-button"
@@ -1378,45 +1460,41 @@ function StockifyApplication() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+          </AdminDialog>
       )}
 
       {showCategoryForm && (
-        <div className="modal-overlay" onClick={() => !savingCategory && setShowCategoryForm(false)}>
-          <div className="modal" role="dialog" aria-modal="true" aria-labelledby="category-form-title" onClick={(event) => event.stopPropagation()}>
+        <AdminDialog titleId="category-form-title" onDismiss={() => !savingCategory && setShowCategoryForm(false)}>
             <div className="modal-header"><div>
               <h2 id="category-form-title">{editingCategory ? "Edit Category" : "Add Category"}</h2>
               <p>{editingCategory ? "Update the category details" : "Create a category for your products"}</p>
-            </div><button className="modal-close" aria-label="Close" onClick={() => !savingCategory && setShowCategoryForm(false)}>×</button></div>
+            </div><button className="modal-close" aria-label="Close" onClick={() => !savingCategory && setShowCategoryForm(false)}><X size={18} /></button></div>
             <form onSubmit={handleSaveCategory} noValidate>
               <div className="form-grid">
-                <label className="form-field full"><span>Category name *</span><input autoFocus maxLength={100} value={categoryName} onChange={(event) => setCategoryName(event.target.value)} placeholder="e.g. Electronics" /></label>
+                <label className="form-field full"><span>Category name *</span><input maxLength={100} value={categoryName} onChange={(event) => setCategoryName(event.target.value)} placeholder="e.g. Electronics" /></label>
                 <label className="form-field full"><span>Description</span><textarea rows={4} value={categoryDescription} onChange={(event) => setCategoryDescription(event.target.value)} placeholder="Optional" /></label>
               </div>
+              <div className="modal-actions">
               {categoryFormError && <p className="form-error" role="alert">{categoryFormError}</p>}
-              <div className="modal-actions"><button type="button" className="secondary-button" disabled={savingCategory} onClick={() => setShowCategoryForm(false)}>Cancel</button><button type="submit" className="primary-button" disabled={savingCategory}>{savingCategory ? "Saving..." : editingCategory ? "Save Changes" : "Save Category"}</button></div>
+              <button type="button" className="secondary-button" disabled={savingCategory} onClick={() => setShowCategoryForm(false)}>Cancel</button><button type="submit" className="primary-button" disabled={savingCategory}>{savingCategory ? "Saving..." : editingCategory ? "Save Changes" : "Save Category"}</button></div>
             </form>
-          </div>
-        </div>
+          </AdminDialog>
       )}
 
       {categoryToDelete && (
-        <div className="modal-overlay" onClick={() => !deletingCategory && setCategoryToDelete(null)}>
-          <div className="modal confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-category-title" onClick={(event) => event.stopPropagation()}>
-            <div className="confirm-icon" aria-hidden="true">!</div>
+        <AdminDialog titleId="delete-category-title" confirm className="modal confirm-dialog" onDismiss={() => !deletingCategory && setCategoryToDelete(null)}>
+            <div className="confirm-icon" aria-hidden="true"><TriangleAlert size={22} /></div>
             <h2 id="delete-category-title">Delete this category?</h2>
             <p>Delete <strong className="confirm-name">{categoryToDelete.name}</strong>? Products are never deleted with a category. Categories with assigned products must be reassigned first.</p>
-            {categoryDeleteError && <p className="form-error" role="alert">{categoryDeleteError}</p>}
-            <div className="modal-actions"><button className="secondary-button" autoFocus disabled={deletingCategory} onClick={() => setCategoryToDelete(null)}>Cancel</button><button className="danger-button" disabled={deletingCategory} onClick={handleConfirmDeleteCategory}>{deletingCategory ? "Deleting..." : "Delete Category"}</button></div>
-          </div>
-        </div>
+            <div className="modal-actions">
+              {categoryDeleteError && <p className="form-error" role="alert">{categoryDeleteError}</p>}
+              <button className="secondary-button" disabled={deletingCategory} onClick={() => setCategoryToDelete(null)}>Cancel</button><button className="danger-button" disabled={deletingCategory} onClick={handleConfirmDeleteCategory}>{deletingCategory ? "Deleting..." : "Delete Category"}</button></div>
+          </AdminDialog>
       )}
 
       {showMovementForm && (
-        <div className="modal-overlay" onClick={() => !savingMovement && setShowMovementForm(false)}>
-          <div className="modal" role="dialog" aria-modal="true" aria-labelledby="movement-form-title" onClick={(event) => event.stopPropagation()}>
-            <div className="modal-header"><div><h2 id="movement-form-title">{movementType === "IN" ? "Stock In" : movementType === "OUT" ? "Stock Out" : "Stock Adjustment"}</h2><p>Choose the product and warehouse for this movement</p></div><button className="modal-close" disabled={savingMovement} onClick={() => setShowMovementForm(false)} aria-label="Close">×</button></div>
+        <AdminDialog titleId="movement-form-title" onDismiss={() => !savingMovement && setShowMovementForm(false)}>
+            <div className="modal-header"><div><h2 id="movement-form-title">{movementType === "IN" ? "Stock In" : movementType === "OUT" ? "Stock Out" : "Stock Adjustment"}</h2><p>Choose the product and warehouse for this movement</p></div><button className="modal-close" disabled={savingMovement} onClick={() => setShowMovementForm(false)} aria-label="Close"><X size={18} /></button></div>
             <form onSubmit={handleSaveMovement} noValidate><div className="form-grid">
               <label className="form-field"><span>Product *</span><select value={movementProductId} onChange={(event) => setMovementProductId(event.target.value)}><option value="">Choose product</option>{products.map((product) => <option key={product.id} value={product.id}>{product.name} ({product.sku})</option>)}</select></label>
               <label className="form-field"><span>Warehouse *</span><select value={movementWarehouseId} onChange={(event) => setMovementWarehouseId(event.target.value)}><option value="">Choose warehouse</option>{warehouses.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}</select></label>
@@ -1425,68 +1503,66 @@ function StockifyApplication() {
                 <label className="form-field"><span>Reason *</span><input value={adjustmentReason} onChange={(event) => setAdjustmentReason(event.target.value)} placeholder="e.g. Cycle count correction" /></label>
                 {movementProductId && movementWarehouseId && <p className="form-hint full">Current quantity: {inventoryRows.find((row) => row.productId === movementProductId && row.warehouseId === movementWarehouseId)?.quantity ?? 0}. The previous and new quantities will be recorded in the movement history.</p>}
               </> : <>
-                <label className="form-field"><span>{movementType === "IN" ? "Quantity received *" : "Quantity removed *"}</span><input autoFocus type="number" min="1" step="1" value={movementQuantity} onChange={(event) => setMovementQuantity(event.target.value)} /></label>
+                <label className="form-field"><span>{movementType === "IN" ? "Quantity received *" : "Quantity removed *"}</span><input type="number" min="1" step="1" value={movementQuantity} onChange={(event) => setMovementQuantity(event.target.value)} /></label>
                 {movementType === "IN" && <label className="form-field"><span>Unit cost (optional)</span><input type="number" min="0" step="0.01" value={movementUnitCost} onChange={(event) => setMovementUnitCost(event.target.value)} placeholder="0.00" /></label>}
               </>}
               <label className="form-field"><span>Reference number</span><input value={movementReference} onChange={(event) => setMovementReference(event.target.value)} placeholder="Optional" /></label>
               <label className="form-field full"><span>Notes</span><textarea rows={3} value={movementNotes} onChange={(event) => setMovementNotes(event.target.value)} placeholder="Optional" /></label>
               <p className="form-hint full">Unit cost updates the product’s existing cost price and is included in this movement note. Reference and notes use the existing movement note field.</p>
-            </div>{movementFormError && <p className="form-error" role="alert">{movementFormError}</p>}<div className="modal-actions"><button type="button" className="secondary-button" disabled={savingMovement} onClick={() => setShowMovementForm(false)}>Cancel</button><button className="primary-button" type="submit" disabled={savingMovement}>{savingMovement ? "Saving..." : "Save Movement"}</button></div></form>
-          </div>
-        </div>
+            </div><div className="modal-actions">
+              {movementFormError && <p className="form-error" role="alert">{movementFormError}</p>}
+              <button type="button" className="secondary-button" disabled={savingMovement} onClick={() => setShowMovementForm(false)}>Cancel</button><button className="primary-button" type="submit" disabled={savingMovement}>{savingMovement ? "Saving..." : "Save Movement"}</button></div></form>
+          </AdminDialog>
       )}
 
       {showWarehouseForm && (
-        <div className="modal-overlay" onClick={() => !savingWarehouse && setShowWarehouseForm(false)}>
-          <div className="modal" role="dialog" aria-modal="true" aria-labelledby="warehouse-form-title" onClick={(event) => event.stopPropagation()}>
-            <div className="modal-header"><div><h2 id="warehouse-form-title">{editingWarehouse ? "Edit Warehouse" : "Add Warehouse"}</h2><p>Set the warehouse name and optional location</p></div><button className="modal-close" disabled={savingWarehouse} onClick={() => setShowWarehouseForm(false)} aria-label="Close">×</button></div>
+        <AdminDialog titleId="warehouse-form-title" onDismiss={() => !savingWarehouse && setShowWarehouseForm(false)}>
+            <div className="modal-header"><div><h2 id="warehouse-form-title">{editingWarehouse ? "Edit Warehouse" : "Add Warehouse"}</h2><p>Set the warehouse name and optional location</p></div><button className="modal-close" disabled={savingWarehouse} onClick={() => setShowWarehouseForm(false)} aria-label="Close"><X size={18} /></button></div>
             <form onSubmit={handleSaveWarehouse} noValidate><div className="form-grid">
-              <label className="form-field full"><span>Warehouse name *</span><input autoFocus maxLength={100} value={warehouseName} onChange={(event) => setWarehouseName(event.target.value)} /></label>
+              <label className="form-field full"><span>Warehouse name *</span><input maxLength={100} value={warehouseName} onChange={(event) => setWarehouseName(event.target.value)} /></label>
               <label className="form-field full"><span>Location</span><input value={warehouseLocation} onChange={(event) => setWarehouseLocation(event.target.value)} placeholder="Optional" /></label>
-            </div>{warehouseFormError && <p className="form-error" role="alert">{warehouseFormError}</p>}<div className="modal-actions"><button type="button" className="secondary-button" disabled={savingWarehouse} onClick={() => setShowWarehouseForm(false)}>Cancel</button><button type="submit" className="primary-button" disabled={savingWarehouse}>{savingWarehouse ? "Saving..." : "Save Warehouse"}</button></div></form>
-          </div>
-        </div>
+            </div><div className="modal-actions">
+              {warehouseFormError && <p className="form-error" role="alert">{warehouseFormError}</p>}
+              <button type="button" className="secondary-button" disabled={savingWarehouse} onClick={() => setShowWarehouseForm(false)}>Cancel</button><button type="submit" className="primary-button" disabled={savingWarehouse}>{savingWarehouse ? "Saving..." : "Save Warehouse"}</button></div></form>
+          </AdminDialog>
       )}
 
       {warehouseToDelete && (
-        <div className="modal-overlay" onClick={() => !deletingWarehouse && setWarehouseToDelete(null)}>
-          <div className="modal confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-warehouse-title" onClick={(event) => event.stopPropagation()}>
-            <div className="confirm-icon" aria-hidden="true">!</div><h2 id="delete-warehouse-title">Delete this warehouse?</h2><p>Delete <strong className="confirm-name">{warehouseToDelete.name}</strong>? A warehouse with inventory records cannot be deleted; transfer or clear its stock first.</p>
-            {warehouseDeleteError && <p className="form-error" role="alert">{warehouseDeleteError}</p>}
-            <div className="modal-actions"><button className="secondary-button" autoFocus disabled={deletingWarehouse} onClick={() => setWarehouseToDelete(null)}>Cancel</button><button className="danger-button" disabled={deletingWarehouse} onClick={handleConfirmDeleteWarehouse}>{deletingWarehouse ? "Deleting..." : "Delete Warehouse"}</button></div>
-          </div>
-        </div>
+        <AdminDialog titleId="delete-warehouse-title" confirm className="modal confirm-dialog" onDismiss={() => !deletingWarehouse && setWarehouseToDelete(null)}>
+            <div className="confirm-icon" aria-hidden="true"><TriangleAlert size={22} /></div><h2 id="delete-warehouse-title">Delete this warehouse?</h2><p>Delete <strong className="confirm-name">{warehouseToDelete.name}</strong>? A warehouse with inventory records cannot be deleted; transfer or clear its stock first.</p>
+            <div className="modal-actions">
+              {warehouseDeleteError && <p className="form-error" role="alert">{warehouseDeleteError}</p>}
+              <button className="secondary-button" disabled={deletingWarehouse} onClick={() => setWarehouseToDelete(null)}>Cancel</button><button className="danger-button" disabled={deletingWarehouse} onClick={handleConfirmDeleteWarehouse}>{deletingWarehouse ? "Deleting..." : "Delete Warehouse"}</button></div>
+          </AdminDialog>
       )}
 
       {showSupplierForm && (
-        <div className="modal-overlay" onClick={() => !savingSupplier && setShowSupplierForm(false)}>
-          <div className="modal" role="dialog" aria-modal="true" aria-labelledby="supplier-form-title" onClick={(event) => event.stopPropagation()}>
-            <div className="modal-header"><div><h2 id="supplier-form-title">{editingSupplier ? "Edit Supplier" : "Add Supplier"}</h2><p>Supplier contact details</p></div><button className="modal-close" disabled={savingSupplier} onClick={() => setShowSupplierForm(false)} aria-label="Close">×</button></div>
+        <AdminDialog titleId="supplier-form-title" onDismiss={() => !savingSupplier && setShowSupplierForm(false)}>
+            <div className="modal-header"><div><h2 id="supplier-form-title">{editingSupplier ? "Edit Supplier" : "Add Supplier"}</h2><p>Supplier contact details</p></div><button className="modal-close" disabled={savingSupplier} onClick={() => setShowSupplierForm(false)} aria-label="Close"><X size={18} /></button></div>
             <form onSubmit={handleSaveSupplier} noValidate><div className="form-grid">
-              <label className="form-field full"><span>Company name *</span><input autoFocus maxLength={200} value={supplierForm.companyName} onChange={(event) => setSupplierForm((current) => ({ ...current, companyName: event.target.value }))} /></label>
+              <label className="form-field full"><span>Company name *</span><input maxLength={200} value={supplierForm.companyName} onChange={(event) => setSupplierForm((current) => ({ ...current, companyName: event.target.value }))} /></label>
               <label className="form-field"><span>Contact person</span><input value={supplierForm.contactPerson ?? ""} onChange={(event) => setSupplierForm((current) => ({ ...current, contactPerson: event.target.value }))} /></label>
               <label className="form-field"><span>Email</span><input type="email" value={supplierForm.email ?? ""} onChange={(event) => setSupplierForm((current) => ({ ...current, email: event.target.value }))} /></label>
               <label className="form-field"><span>Phone</span><input value={supplierForm.phone ?? ""} onChange={(event) => setSupplierForm((current) => ({ ...current, phone: event.target.value }))} /></label>
               <label className="form-field full"><span>Address</span><textarea rows={2} value={supplierForm.address ?? ""} onChange={(event) => setSupplierForm((current) => ({ ...current, address: event.target.value }))} /></label>
               <label className="form-field full"><span>Notes</span><textarea rows={3} value={supplierForm.notes ?? ""} onChange={(event) => setSupplierForm((current) => ({ ...current, notes: event.target.value }))} /></label>
-            </div>{supplierFormError && <p className="form-error" role="alert">{supplierFormError}</p>}<div className="modal-actions"><button type="button" className="secondary-button" disabled={savingSupplier} onClick={() => setShowSupplierForm(false)}>Cancel</button><button className="primary-button" type="submit" disabled={savingSupplier}>{savingSupplier ? "Saving..." : editingSupplier ? "Save Changes" : "Save Supplier"}</button></div></form>
-          </div>
-        </div>
+            </div><div className="modal-actions">
+              {supplierFormError && <p className="form-error" role="alert">{supplierFormError}</p>}
+              <button type="button" className="secondary-button" disabled={savingSupplier} onClick={() => setShowSupplierForm(false)}>Cancel</button><button className="primary-button" type="submit" disabled={savingSupplier}>{savingSupplier ? "Saving..." : editingSupplier ? "Save Changes" : "Save Supplier"}</button></div></form>
+          </AdminDialog>
       )}
 
       {supplierToDelete && (
-        <div className="modal-overlay" onClick={() => !deletingSupplier && setSupplierToDelete(null)}>
-          <div className="modal confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-supplier-title" onClick={(event) => event.stopPropagation()}>
-            <div className="confirm-icon">!</div><h2 id="delete-supplier-title">Delete supplier?</h2><p>Delete <strong className="confirm-name">{supplierToDelete.companyName}</strong>? Suppliers with purchase history are protected.</p>{supplierDeleteError && <p className="form-error" role="alert">{supplierDeleteError}</p>}
-            <div className="modal-actions"><button className="secondary-button" autoFocus disabled={deletingSupplier} onClick={() => setSupplierToDelete(null)}>Keep Supplier</button><button className="danger-button" disabled={deletingSupplier} onClick={handleConfirmDeleteSupplier}>{deletingSupplier ? "Deleting..." : "Delete Supplier"}</button></div>
-          </div>
-        </div>
+        <AdminDialog titleId="delete-supplier-title" confirm className="modal confirm-dialog" onDismiss={() => !deletingSupplier && setSupplierToDelete(null)}>
+            <div className="confirm-icon" aria-hidden="true"><TriangleAlert size={22} /></div><h2 id="delete-supplier-title">Delete supplier?</h2><p>Delete <strong className="confirm-name">{supplierToDelete.companyName}</strong>? Suppliers with purchase history are protected.</p><div className="modal-actions">
+              {supplierDeleteError && <p className="form-error" role="alert">{supplierDeleteError}</p>}
+              <button className="secondary-button" disabled={deletingSupplier} onClick={() => setSupplierToDelete(null)}>Keep Supplier</button><button className="danger-button" disabled={deletingSupplier} onClick={handleConfirmDeleteSupplier}>{deletingSupplier ? "Deleting..." : "Delete Supplier"}</button></div>
+          </AdminDialog>
       )}
 
       {showPurchaseOrderForm && (
-        <div className="modal-overlay" onClick={() => !savingPurchaseOrder && setShowPurchaseOrderForm(false)}>
-          <div className="modal purchase-order-modal" role="dialog" aria-modal="true" aria-labelledby="purchase-order-form-title" onClick={(event) => event.stopPropagation()}>
-            <div className="modal-header"><div><h2 id="purchase-order-form-title">Create Purchase Order</h2><p>New orders are saved as Draft until submitted</p></div><button className="modal-close" disabled={savingPurchaseOrder} onClick={() => setShowPurchaseOrderForm(false)} aria-label="Close">×</button></div>
+        <AdminDialog titleId="purchase-order-form-title" className="modal purchase-order-modal" onDismiss={() => !savingPurchaseOrder && setShowPurchaseOrderForm(false)}>
+            <div className="modal-header"><div><h2 id="purchase-order-form-title">Create Purchase Order</h2><p>New orders are saved as Draft until submitted</p></div><button className="modal-close" disabled={savingPurchaseOrder} onClick={() => setShowPurchaseOrderForm(false)} aria-label="Close"><X size={18} /></button></div>
             <form onSubmit={handleCreatePurchaseOrder} noValidate><div className="form-grid">
               <label className="form-field"><span>Supplier *</span><select value={purchaseOrderForm.supplierId} onChange={(event) => setPurchaseOrderForm((current) => ({ ...current, supplierId: event.target.value }))}><option value="">Select supplier</option>{suppliers.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.companyName}</option>)}</select></label>
               <label className="form-field"><span>Expected delivery</span><input type="date" value={purchaseOrderForm.expectedDeliveryAt} onChange={(event) => setPurchaseOrderForm((current) => ({ ...current, expectedDeliveryAt: event.target.value }))} /></label>
@@ -1500,37 +1576,28 @@ function StockifyApplication() {
             </div>)}</div>
             <div className="po-total-preview"><span>Estimated order total</span><strong>{formatCurrency(purchaseOrderLines.reduce((sum, line) => sum + (Number(line.quantity) || 0) * (Number(line.unitCost) || 0), 0))}</strong></div>
             <label className="form-field full"><span>Notes</span><textarea rows={3} value={purchaseOrderForm.notes} onChange={(event) => setPurchaseOrderForm((current) => ({ ...current, notes: event.target.value }))} /></label>
-            {purchaseOrderFormError && <p className="form-error" role="alert">{purchaseOrderFormError}</p>}
-            <div className="modal-actions"><button type="button" className="secondary-button" disabled={savingPurchaseOrder} onClick={() => setShowPurchaseOrderForm(false)}>Cancel</button><button type="submit" className="primary-button" disabled={savingPurchaseOrder || suppliers.length === 0 || products.length === 0}>{savingPurchaseOrder ? "Creating..." : "Create Draft Order"}</button></div></form>
-          </div>
-        </div>
+            <div className="modal-actions">
+              {purchaseOrderFormError && <p className="form-error" role="alert">{purchaseOrderFormError}</p>}
+              <button type="button" className="secondary-button" disabled={savingPurchaseOrder} onClick={() => setShowPurchaseOrderForm(false)}>Cancel</button><button type="submit" className="primary-button" disabled={savingPurchaseOrder || suppliers.length === 0 || products.length === 0}>{savingPurchaseOrder ? "Creating..." : "Create Draft Order"}</button></div></form>
+          </AdminDialog>
       )}
 
       {showReceiveForm && purchaseOrderDetail && (
-        <div className="modal-overlay" onClick={() => !savingReceipt && setShowReceiveForm(false)}>
-          <div className="modal" role="dialog" aria-modal="true" aria-labelledby="receive-order-title" onClick={(event) => event.stopPropagation()}>
-            <div className="modal-header"><div><h2 id="receive-order-title">Receive {purchaseOrderDetail.orderNumber}</h2><p>Choose a destination warehouse and enter delivered quantities</p></div><button className="modal-close" disabled={savingReceipt} onClick={() => setShowReceiveForm(false)} aria-label="Close">×</button></div>
+        <AdminDialog titleId="receive-order-title" onDismiss={() => !savingReceipt && setShowReceiveForm(false)}>
+            <div className="modal-header"><div><h2 id="receive-order-title">Receive {purchaseOrderDetail.orderNumber}</h2><p>Choose a destination warehouse and enter delivered quantities</p></div><button className="modal-close" disabled={savingReceipt} onClick={() => setShowReceiveForm(false)} aria-label="Close"><X size={18} /></button></div>
             <form onSubmit={handleReceivePurchaseOrder} noValidate><label className="form-field"><span>Destination warehouse *</span><select value={receiveWarehouseId} onChange={(event) => setReceiveWarehouseId(event.target.value)}><option value="">Select warehouse</option>{warehouses.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}</select></label>
               <div className="receive-line-list">{receiveLines.map((line) => <label className="receive-line" key={line.itemId}><span><strong>{line.productName}</strong><small>{line.outstanding} outstanding</small></span><input aria-label={`Quantity received for ${line.productName}`} type="number" min="0" max={line.outstanding} step="1" value={line.quantity} onChange={(event) => setReceiveLines((current) => current.map((entry) => entry.itemId === line.itemId ? { ...entry, quantity: event.target.value } : entry))} /></label>)}</div>
               <div className="form-grid"><label className="form-field"><span>Reference</span><input value={receiveReference} onChange={(event) => setReceiveReference(event.target.value)} /></label><label className="form-field"><span>Notes</span><input value={receiveNotes} onChange={(event) => setReceiveNotes(event.target.value)} /></label></div>
-              {receiveFormError && <p className="form-error" role="alert">{receiveFormError}</p>}<div className="modal-actions"><button type="button" className="secondary-button" disabled={savingReceipt} onClick={() => setShowReceiveForm(false)}>Cancel</button><button className="primary-button" type="submit" disabled={savingReceipt || warehouses.length === 0}>{savingReceipt ? "Recording receipt..." : "Receive Selected Stock"}</button></div>
+              <div className="modal-actions">
+              {receiveFormError && <p className="form-error" role="alert">{receiveFormError}</p>}
+              <button type="button" className="secondary-button" disabled={savingReceipt} onClick={() => setShowReceiveForm(false)}>Cancel</button><button className="primary-button" type="submit" disabled={savingReceipt || warehouses.length === 0}>{savingReceipt ? "Recording receipt..." : "Receive Selected Stock"}</button></div>
             </form>
-          </div>
-        </div>
+          </AdminDialog>
       )}
 
       {productToDelete && (
-        <div className="modal-overlay" onClick={closeDeleteDialog}>
-          <div
-            className="modal confirm-dialog"
-            role="alertdialog"
-            aria-modal="true"
-            aria-labelledby="delete-product-title"
-            aria-describedby="delete-product-description"
-            onClick={(e) => e.stopPropagation()}
-            onKeyDown={(e) => { if (e.key === "Escape") closeDeleteDialog(); }}
-          >
-            <div className="confirm-icon" aria-hidden="true">⚠</div>
+        <AdminDialog titleId="delete-product-title" descriptionId="delete-product-description" confirm className="modal confirm-dialog" onDismiss={closeDeleteDialog}>
+            <div className="confirm-icon" aria-hidden="true"><TriangleAlert size={22} /></div>
             <h2 id="delete-product-title">Delete this product?</h2>
             <p id="delete-product-description">
               You are about to permanently delete{" "}
@@ -1538,14 +1605,14 @@ function StockifyApplication() {
               (SKU: {productToDelete.sku}). This cannot be undone.
             </p>
 
-            {deleteError && <p className="form-error" role="alert">{deleteError}</p>}
-
             <div className="modal-actions">
+              {deleteError && <p className="form-error" role="alert">{deleteError}</p>}
+
               {/* Cancel has the focus by default, so pressing Enter will NOT delete */}
               <button
                 type="button"
                 className="secondary-button"
-                autoFocus
+
                 onClick={closeDeleteDialog}
                 disabled={deletingProduct}
               >
@@ -1560,8 +1627,7 @@ function StockifyApplication() {
                 {deletingProduct ? "Deleting..." : "Delete Product"}
               </button>
             </div>
-          </div>
-        </div>
+          </AdminDialog>
       )}
 
       {toast && (
@@ -1587,36 +1653,55 @@ function formatCurrency(value: number) {
 }
 
 function TrendChart({ points }: { points: DashboardAnalytics["trends"] }) {
-  const width = 940;
-  const left = 36;
-  const right = 924;
-  const top = 18;
-  const baseline = 190;
-  const max = Math.max(1, ...points.flatMap((point) => [point.stockIn + point.stockOut, Math.abs(point.netChange)]));
+  const wrapper = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(600);
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => setWidth(Math.max(210, entry.contentRect.width)));
+    if (wrapper.current) observer.observe(wrapper.current);
+    return () => observer.disconnect();
+  }, []);
+  const left = 42;
+  const right = width - 16;
+  const top = 14;
+  const bottom = 191;
+  const high = Math.max(1, ...points.flatMap((point) => [point.stockIn, point.stockOut, point.netChange]));
+  const low = Math.min(0, ...points.map((point) => point.netChange));
+  const rawTick = (high - low) / 4;
+  const magnitude = 10 ** Math.floor(Math.log10(rawTick));
+  const tick = Math.max(1, Math.ceil(rawTick / magnitude) * magnitude);
+  const min = Math.floor(low / tick) * tick;
+  const max = Math.ceil(high / tick) * tick;
   const step = (right - left) / Math.max(points.length, 1);
-  const scale = (baseline - top) / max;
-  const netY = (value: number) => top + ((max - value) / (2 * max)) * (baseline - top);
+  const scale = (bottom - top) / (max - min);
+  const netY = (value: number) => top + (max - value) * scale;
+  const baseline = netY(0);
   const netPath = points.map((point, index) => `${index === 0 ? "M" : "L"}${left + step * index + step / 2},${netY(point.netChange)}`).join(" ");
-  const labelEvery = Math.max(1, Math.ceil(points.length / 8));
-  return <div className="trend-chart-wrap">
-    <svg className="trend-chart" viewBox={`0 0 ${width} 245`} role="img" aria-label="Stock in, stock out and net change over time">
-      <line className="chart-gridline" x1={left} x2={right} y1={baseline} y2={baseline} />
-      <line className="chart-gridline chart-zero" x1={left} x2={right} y1={netY(0)} y2={netY(0)} />
+  const labelEvery = Math.max(1, Math.ceil((points.length <= 4 ? 40 : 58) / step));
+  const labels = new Intl.NumberFormat("en", { notation: "compact" });
+  return <div className="trend-chart-wrap" ref={wrapper}>
+    <svg className="trend-chart" viewBox={`0 0 ${width} 225`} role="img" aria-label="Stock in, stock out and net change in units over time">
+      {Array.from({ length: Math.round((max - min) / tick) + 1 }, (_, index) => {
+        const value = min + index * tick;
+        return <g key={value}>
+          <line className="chart-gridline" x1={left} x2={right} y1={netY(value)} y2={netY(value)} />
+          <text className="chart-tick" x={left - 9} y={netY(value) + 4} textAnchor="end">{labels.format(value)}</text>
+        </g>;
+      })}
       {points.map((point, index) => {
         const center = left + step * index + step / 2;
-        const barWidth = Math.min(16, step * 0.28);
+        const barWidth = Math.min(29, step * 0.32);
         const inHeight = point.stockIn * scale;
         const outHeight = point.stockOut * scale;
         return <g key={point.key}>
-          <rect className="trend-in" x={center - barWidth - 1} y={baseline - inHeight} width={barWidth} height={Math.max(inHeight, point.stockIn ? 1 : 0)} rx="2"><title>{point.label}: stock in {point.stockIn}</title></rect>
-          <rect className="trend-out" x={center + 1} y={baseline - outHeight} width={barWidth} height={Math.max(outHeight, point.stockOut ? 1 : 0)} rx="2"><title>{point.label}: stock out {point.stockOut}</title></rect>
-          {index % labelEvery === 0 && <text className="chart-tick" x={center} y="218" textAnchor="middle">{point.label}</text>}
+          <rect className="trend-in" x={center - barWidth - 1} y={baseline - inHeight} width={barWidth} height={Math.max(inHeight, point.stockIn ? 1 : 0)} rx="3"><title>{point.label}: stock in {point.stockIn}</title></rect>
+          <rect className="trend-out" x={center + 1} y={baseline - outHeight} width={barWidth} height={Math.max(outHeight, point.stockOut ? 1 : 0)} rx="3"><title>{point.label}: stock out {point.stockOut}</title></rect>
+          {index % labelEvery === 0 && <text className="chart-tick" x={Math.min(center, width - 25)} y="212" textAnchor="middle">{point.label}</text>}
         </g>;
       })}
       <path d={netPath} className="trend-net" />
-      {points.map((point, index) => <circle key={`net-${point.key}`} className="trend-net-point" cx={left + step * index + step / 2} cy={netY(point.netChange)} r="2.5"><title>{point.label}: net change {point.netChange}</title></circle>)}
+      {points.map((point, index) => <circle key={`net-${point.key}`} className="trend-net-point" cx={left + step * index + step / 2} cy={netY(point.netChange)} r={points.length > 20 ? 2 : 4}><title>{point.label}: net change {point.netChange}</title></circle>)}
     </svg>
-    <div className="chart-legend"><span><i className="legend-in" />Stock in</span><span><i className="legend-out" />Stock out</span><span><i className="legend-net" />Net change</span><span className="legend-adjustment">Adjustments are included in net change.</span></div>
+    <div className="chart-legend"><span><i className="legend-in" />Stock in</span><span><i className="legend-out" />Stock out</span><span><i className="legend-net" />Net change</span><span className="legend-adjustment">{isStaticAdminDemo ? "Sample data · " : ""}Net includes adjustments.</span></div>
   </div>;
 }
 
@@ -1637,18 +1722,18 @@ function HealthMeter({ label, count, total, tone }: { label: string; count: numb
   </>;
 }
 
-function Kpi({ title, value, change, icon, warning = false }: {
-  title: string; value: string; change: string; icon: string; warning?: boolean;
+function Kpi({ title, value, change, icon: Icon, warning = false }: {
+  title: string; value: string; change: string; icon: LucideIcon; warning?: boolean;
 }) {
   return (
     <div className="panel kpi-card">
       <div className="kpi-top">
         <span>{title}</span>
-        <div className={`kpi-icon ${warning ? "warning" : ""}`}>{icon}</div>
+        <div className={`kpi-icon ${warning ? "warning" : ""}`}><Icon size={19} /></div>
       </div>
       <strong className="kpi-value">{value}</strong>
       <span className={`kpi-change ${warning ? "warning-text" : ""}`}>
-        {!warning && "↗ "}{change}
+        {change}
       </span>
     </div>
   );

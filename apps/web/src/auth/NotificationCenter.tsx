@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { Bell } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   dismissNotification, getNotifications, markAllNotificationsRead, markNotificationRead,
   type StockifyNotification,
@@ -13,6 +14,26 @@ export function NotificationCenter({ onNavigate, variant = "bell" }: {
   const [rows, setRows] = useState<StockifyNotification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [open, setOpen] = useState(false);
+  const center = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const outside = (event: Event) => {
+      if (event.target instanceof Node && !center.current?.contains(event.target)) setOpen(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setOpen(false);
+      center.current?.querySelector("button")?.focus();
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("focusin", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("focusin", outside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [open]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [busyId, setBusyId] = useState("");
@@ -64,5 +85,5 @@ export function NotificationCenter({ onNavigate, variant = "bell" }: {
     {error && rows.length > 0 && <p className="notification-error" role="alert">{error}</p>}
   </>;
   if (variant === "page") return <section className="panel notification-page"><div className="panel-header"><div><h2>Notifications</h2><p>{unreadCount} unread · workspace updates and inventory alerts</p></div><div className="row-actions"><button className="secondary-button" onClick={() => void load()} disabled={loading}>Refresh</button><button className="secondary-button" onClick={() => void markAll()} disabled={loading || unreadCount === 0 || busyId === "all"}>Mark all read</button></div></div>{list}<div className="pagination"><span>{rows.length} notifications · Page {Math.min(page, pageCount)} of {pageCount}</span><div className="row-actions"><button className="secondary-button" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>Previous</button><button className="secondary-button" disabled={page >= pageCount} onClick={() => setPage((value) => value + 1)}>Next</button></div></div></section>;
-  return <div className="notification-center"><button className="icon-button notification-bell" aria-label={`Notifications${unreadCount ? `, ${unreadCount} unread` : ""}`} aria-expanded={open} onClick={() => { setOpen((value) => !value); if (!open) void load(); }}>♧{unreadCount > 0 && <span className="notification-count">{unreadCount > 99 ? "99+" : unreadCount}</span>}</button>{open && <div className="notification-popover" role="dialog" aria-label="Notifications"><div className="notification-popover-header"><strong>Notifications</strong><button onClick={() => void markAll()} disabled={unreadCount === 0 || busyId === "all"}>Mark all read</button></div>{list}<button className="notification-view-all" onClick={() => { onNavigate("Notifications"); setOpen(false); }}>View all notifications →</button></div>}</div>;
+  return <div ref={center} className="notification-center"><button className="icon-button notification-bell" aria-label={`Notifications${unreadCount ? `, ${unreadCount} unread` : ""}`} aria-expanded={open} onClick={() => { setOpen((value) => !value); if (!open) void load(); }}><Bell size={19} />{unreadCount > 0 && <span className="notification-count">{unreadCount > 99 ? "99+" : unreadCount}</span>}</button>{open && <div className="notification-popover" role="dialog" aria-label="Notifications"><div className="notification-popover-header"><strong>Notifications</strong><button onClick={() => void markAll()} disabled={unreadCount === 0 || busyId === "all"}>Mark all read</button></div>{list}<button className="notification-view-all" onClick={() => { onNavigate("Notifications"); setOpen(false); }}>View all notifications →</button></div>}</div>;
 }
